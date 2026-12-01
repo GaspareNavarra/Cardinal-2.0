@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cardinal</title>
+  <meta name="description" content="Il catalogo dei manga che hai in libreria, volume per volume.">
+  <meta name="theme-color" content="#0A0B1A">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Cardinal">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <div class="bd-glow"></div>
+    <div class="bd-stacks"></div>
+    <div class="bd-floor"></div>
+  </div>
+
+  <header class="top">
+    <a class="brand" href="#/" aria-label="Cardinal, vai alla libreria">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="5" y="9" width="4" height="16" rx=".6" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <rect x="11" y="5" width="4" height="20" rx=".6" fill="currentColor"/>
+        <rect x="17" y="8" width="4" height="17" rx=".6" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <rect x="22.6" y="11" width="4" height="14.4" rx=".6" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-12 24.6 25)"/>
+        <path d="M3 27.5h26" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-word">Cardinal</span>
+    </a>
+    <nav class="nav" aria-label="Sezioni">
+      <a href="#/" data-nav="">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v15M8 6v13M12 3v16M16.5 6.5l3 12.5M2.5 21h19"/></svg>
+        <span>Libreria</span>
+      </a>
+      <a href="#/cerca" data-nav="cerca">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <span>Cerca</span>
+      </a>
+      <a href="#/sistema" data-nav="sistema">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+        <span>Sistema</span>
+      </a>
+    </nav>
+    <p class="top-stat mono" id="top-stat"></p>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <div class="toast glass" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="boot" id="boot" hidden>
+    <div class="boot-box">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <pre class="boot-log mono" id="boot-log"></pre>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
