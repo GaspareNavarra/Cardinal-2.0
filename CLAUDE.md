@@ -12,6 +12,10 @@ Statica, senza build e senza npm. ES module vanilla.
 | `index.html` | Guscio: testata, nav, `<main id="view">`, toast, overlay d'avvio |
 | `styles.css` | Tutto lo stile e i token |
 | `app.js` | Stato, router a hash, viste, chiamate AniList |
+| `sync.js` | Sincronizzazione con Supabase (accesso email + password, unione delle librerie) |
+| `config.js` | URL e chiave publishable del progetto Supabase "Cardinal 2.0" (pubblica per design, protetta da RLS) |
+| `supabase/schema.sql` | Tutte le tabelle (`series`, `user_settings`, `user_tags`) con RLS. Si può rieseguire senza perdere dati |
+| `supabase/002_user_tags.sql` | Solo la tabella dei tag, per un progetto che ha già le altre |
 | `sw.js` | Service worker cache-first; salva in runtime copertine AniList e Google Fonts |
 | `manifest.webmanifest`, `icon.svg`, `icon-180/192/512.png` | PWA. I PNG sono resi da `icon.svg` con Chrome headless |
 
@@ -25,7 +29,7 @@ Statica, senza build e senza npm. ES module vanilla.
 ## Dati
 - Serie da **AniList GraphQL** (`https://graphql.anilist.co`, pubblico, niente chiave, ~30-90 richieste/min). Trame in inglese: c'è il link "Traduci in italiano" (Google Translate).
 - AniList dà `volumes = null` per le serie in corso: l'utente imposta `totalOverride` a mano (vale anche per edizioni italiane con numero diverso).
-- `localStorage` chiave **`cardinal-v1`**:
+- `localStorage` chiave **`cardinal-v1:<id utente Supabase>`**, una per account (`switchUser()` la carica all'accesso e svuota lo stato all'uscita). La vecchia chiave `cardinal-v1` senza utente viene passata al primo account che entra e poi cancellata. `cardinal-look` tiene solo l'aspetto (colore, vetro) per la pagina di accesso:
 ```js
 { series: { [anilistId]: { id, titleRomaji, titleEnglish, titleNative, format, status, apiVolumes,
     totalOverride, owned: [numeri ordinati], cover, thumb, color, description, genres, authors,
@@ -34,6 +38,22 @@ Statica, senza build e senza npm. ES module vanilla.
 ```
 - Volumi mostrati = `max(totalOverride ?? apiVolumes, volume più alto posseduto)`.
 - Export/import JSON in Sistema.
+- Oltre a `series` e `settings`, il JSON locale ha `deleted: { id: ms }` (lapidi delle serie tolte) e `settingsAt` (ms).
+
+## Sincronizzazione (Supabase)
+- Progetto `uyantsxwuccgawlfbghs`. supabase-js 2.57.4 caricata da jsDelivr con `import()` dinamico: se manca la rete l'app funziona lo stesso.
+- Accesso con email e password (non magic link: su iPhone il link si aprirebbe in Safari e non nella PWA).
+- Regola: **vince la modifica più recente**, serie per serie (`updatedAt` in ms) e per le impostazioni intere (`settingsAt`). Le rimozioni sono righe con `deleted = true`.
+- **Ogni modifica a una serie deve passare da `touch(id)`**, ogni rimozione da `bury(id)`, ogni cambio impostazioni da `settingsTouched()`, poi `save()` (che programma la sincronizzazione dopo 1,5 s). `persist()` salva solo in locale. L'aggiornamento dei dati da AniList (`mergeInfo`) volutamente non tocca la data.
+- Sincronizza: all'avvio, all'accesso, 1,5 s dopo ogni modifica, al ritorno online e quando l'app torna in primo piano.
+- Il service worker non mette mai in cache le richieste a `*.supabase.co`.
+- **Conferma dell'email** (flusso voluto dall'utente, "come Facebook"):
+  - Registrazione con email, password e conferma password, poi `renderWaiting()`: "Controlla la tua email", prova `signIn` ogni 12 s e al ritorno sull'app (password solo in memoria), "Invia di nuovo la mail" (`resendConfirm`).
+  - Il link della mail torna a `<app>?confermato=1#access_token=…` (`flowType: 'implicit'`, così funziona anche da un altro dispositivo). `ARRIVAL` legge l'indirizzo prima che Supabase lo ripulisca; `renderArrival()` mostra "Email confermata" con conto alla rovescia di 3 s, poi `autoLogin()` scrive l'email da sola e porta in libreria. Link scaduto o usato: pagina "Link non valido".
+  - Su Supabase la URL dell'app deve stare in **Authentication → URL Configuration → Redirect URLs**, altrimenti il link porta al Site URL (oggi il vecchio Cardinal su Vercel).
+- **Offline** (`drawNet()`): pastiglia in testata con bordo tratteggiato, "Offline" + numero di modifiche in attesa (`pendingCount()`: tutto ciò che ha data dopo `DB.syncedAt`, l'inizio dell'ultimo salvataggio online riuscito). Non blocca la navigazione. Al ritorno della rete diventa "Salvo le modifiche", poi sparisce con l'avviso "Di nuovo online: modifiche salvate". Oltre all'evento `online` (non affidabile su iPhone) `sync.js` riprova ogni 30 s finché lo stato è offline o errore.
+- **Accesso = pagina dedicata `#/accesso`** (`renderAuth()`: `renderLogin()` o `renderAccount()`), senza testata né menu. L'utente non vuole una sezione "Sincronizzazione" in Sistema: in testata c'è il tasto **Accedi** (`#acct`), che dopo l'accesso diventa un cerchio con l'iniziale e un pallino di stato (salvataggio in corso, offline, errore). Nei testi si parla di "salvare online", non di "sincronizzare".
+- **Accesso obbligatorio** (scelta dell'utente): senza account non si vede nessun dato. `route()` rimanda a `#/accesso` qualsiasi indirizzo finché `signedIn()` è falso; niente "Continua senza account". Esci (`signOut({ scope: 'local' })`, solo questo dispositivo) porta subito alla pagina di accesso. All'avvio si aspetta Supabase (max 6 s) e la sequenza d'avvio parte solo se sei dentro, così prima dell'accesso non compare nessun numero della libreria.
 
 ## Design
 - Palette: fondo indaco `#0A0B1A`, testo ghiaccio `#E7E5F7`, accento regolabile (default viola `#9D8CFF`; preset Cardinal, Sistema, Allarme, Fosforo, Ambra, Ghiaccio + colore libero). `--on-accent` calcolato dalla luminanza.
@@ -47,7 +67,15 @@ Statica, senza build e senza npm. ES module vanilla.
 - Unica animazione d'atmosfera: sequenza d'avvio "system call" (una volta per sessione, disattivabile) seguita dai dorsi che salgono sugli scaffali. Rispettare `prefers-reduced-motion`.
 - Evitare: etichette tutte maiuscole (tranne il logo), eyebrow, meta-stringhe con "·", frecce "→" nei pulsanti.
 
+## Profilo, volumi letti, medaglie e obiettivi
+- **Pagina `#/profilo`** (dal cerchio in testata, che mostra l'immagine del profilo): immagine, nome utente, `#TAG`, descrizione, numeri (volumi, letti, serie, oro, platino, obiettivi), obiettivi, account con **Esci in rosso** (tutto ciò che porta a un logout è `.btn.danger`).
+- Profilo in `DB.settings.profile = { name, bio, avatar }`: si salva online con le impostazioni. L'immagine è ritagliata quadrata a 256 px JPEG (`toAvatar()`, ~15-40 KB) in data URL.
+- **Tag univoco** (richiesta dell'utente; il nome utente invece può ripetersi): tabella `user_tags` con vincolo `unique` (`supabase/002_user_tags.sql`). Al primo salvataggio online `ensureTag()` assegna un tag casuale di 5 caratteri senza 0/O/1/I; si cambia con `claimTag()` (3-5 lettere/numeri, serve la rete; il codice 23505 vuol dire "già preso"). La fonte è il server, in locale c'è una copia in `DB.tag`.
+- **Volumi letti**: `s.read = [numeri]` accanto a `s.owned`. Nella griglia il selettore **Li ho / Letti** decide cosa segna un tocco (`volMode`). Un volume letto ha un segnalibro, anche sui dorsi.
+- **Medaglie per serie** (idea dell'utente): **Oro** = hai tutti i volumi pubblicati, **Platino** = li hai tutti e li hai letti tutti (`medalOf()`). Simboli Au e Pt. Senza totale noto niente medaglia. Si vedono sull'etichetta della mensola, nella pagina della serie (`medalLine()`, con quanto manca) e nel profilo.
+- **Obiettivi** (`ACHIEVEMENTS`, 18): volumi posseduti, serie, volumi letti, serie senza buchi, serie lunghe, ori, primo platino. Sbloccati in `DB.settings.achievements = { id: ms }` e non si perdono togliendo volumi. Si controllano a ogni `save()` (`checkAchievements()`).
+- Gli avvisi speciali (medaglie e obiettivi, `special()`) si mettono in fila e i messaggi normali aspettano che finiscano. La medaglia di una serie si annuncia prima degli obiettivi che sblocca.
+
 ## Idee non ancora fatte
-- Sincronizzazione tra dispositivi.
 - Wishlist dei volumi da comprare / prezzi.
 - Font in locale per l'offline completo.

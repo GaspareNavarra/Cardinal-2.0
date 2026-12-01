@@ -1,0 +1,217 @@
+// Sincronizzazione della libreria con Supabase.
+// Regola unica: per ogni serie (e per le impostazioni) vince la modifica più recente.
+// Le serie tolte restano come "lapidi" (deleted = true), così la rimozione arriva anche agli altri dispositivi.
+
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm';
+
+export const configured = !!(SUPABASE_URL && SUPABASE_KEY);
+export const state = { status: 'off', lastSync: null, error: null, email: null, uid: null };
+
+let sb = null, app = null, session = null, timer = null, running = false, again = false;
+const listeners = new Set();
+export const onState = fn => listeners.add(fn);
+const emit = () => listeners.forEach(fn => { try { fn(state); } catch {} });
+
+export const ready = () => !!sb;
+export const signedIn = () => !!session;
+
+export async function init(api) {
+  app = api;
+  if (!configured) return;
+  try {
+    const { createClient } = await import(CDN);
+    sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
+      // implicit: il link di conferma porta la sessione nell'indirizzo, così funziona anche aperto su un altro dispositivo
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'cardinal-auth', flowType: 'implicit', detectSessionInUrl: true },
+    });
+  } catch {
+    state.error = 'Non riesco a caricare la sincronizzazione: serve la rete almeno la prima volta.';
+    emit();
+    return;
+  }
+  const { data } = await sb.auth.getSession();
+  setSession(data.session);
+  sb.auth.onAuthStateChange((_event, s) => {
+    const before = session?.user?.id;
+    setSession(s);
+    if (s && s.user.id !== before) syncNow();
+  });
+  if (session) syncNow();
+  addEventListener('online', () => syncNow());
+  addEventListener('offline', () => { if (session) { state.status = 'offline'; emit(); } });
+  // L'evento "online" non arriva sempre (iPhone): finché qualcosa non è andato, riprovo ogni 30 secondi.
+  setInterval(() => { if (session && navigator.onLine && (state.status === 'offline' || state.status === 'error')) syncNow(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+}
+
+function setSession(s) {
+  session = s;
+  state.email = s?.user?.email || null;
+  state.uid = s?.user?.id || null;
+  if (!s) { state.status = 'off'; state.lastSync = null; }
+  else if (state.status === 'off') state.status = 'idle';
+  emit();
+}
+
+function authError(e) {
+  const m = (e?.message || '').toLowerCase();
+  if (m.includes('invalid login')) return 'Email o password sbagliate.';
+  if (m.includes('not confirmed')) return "Prima conferma l'email: apri il link che ti è arrivato, poi accedi.";
+  if (m.includes('already registered')) return 'Esiste già un account con questa email: usa Accedi.';
+  // due limiti diversi di Supabase: per indirizzo (60 s tra una mail e l'altra) e per progetto (poche mail all'ora)
+  if (m.includes('security purposes')) return 'Hai appena chiesto una mail: aspetta un minuto prima di chiederne un\'altra.';
+  if (m.includes('email rate limit')) return 'Per ora non si possono mandare altre mail di conferma: il limite orario è stato raggiunto. Riprova tra un\'ora.';
+  if (m.includes('rate limit')) return 'Troppi tentativi di seguito. Aspetta qualche minuto e riprova.';
+  if (m.includes('password')) return 'La password deve avere almeno 6 caratteri.';
+  if (m.includes('fetch') || m.includes('network')) return 'Supabase non risponde. Controlla la rete o che il progetto non sia in pausa.';
+  return e?.message || 'Accesso non riuscito.';
+}
+
+export async function signIn(email, password) {
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw new Error(authError(error));
+}
+
+// true se serve confermare l'email prima di accedere
+export async function signUp(email, password) {
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: confirmURL() } });
+  if (error) throw new Error(authError(error));
+  return !data.session;
+}
+
+// Il link di conferma riporta qui con ?confermato=1: l'app mostra "Email confermata" e fa entrare.
+const confirmURL = () => `${location.origin}${location.pathname}?confermato=1`;
+
+export async function resendConfirm(email) {
+  const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: confirmURL() } });
+  if (error) throw new Error(authError(error));
+}
+
+// scope 'local': esce solo da questo dispositivo, gli altri restano collegati
+export async function signOut() {
+  clearTimeout(timer);
+  const { error } = await sb.auth.signOut({ scope: 'local' });
+  if (error) setSession(null);
+}
+
+export function schedule() {
+  if (!session) return;
+  clearTimeout(timer);
+  timer = setTimeout(syncNow, 1500);
+}
+
+export async function syncNow() {
+  if (!sb || !session) return;
+  if (running) { again = true; return; }
+  if (!navigator.onLine) { state.status = 'offline'; emit(); return; }
+  running = true; state.status = 'syncing'; state.error = null; emit();
+  try {
+    const changed = await run();
+    state.status = 'idle'; state.lastSync = Date.now();
+    if (changed) app.onRemoteChange();
+  } catch (e) {
+    state.status = 'error'; state.error = describe(e);
+  }
+  running = false; emit();
+  if (again) { again = false; syncNow(); }
+}
+
+// Tag univoco: su user_tags c'è un vincolo unique, quindi due account non possono avere lo stesso tag.
+// Al primo accesso ne viene assegnato uno casuale (niente 0/O e 1/I, che si confondono).
+const TAG_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const randomTag = () => Array.from({ length: 5 }, () => TAG_CHARS[Math.floor(Math.random() * TAG_CHARS.length)]).join('');
+
+async function ensureTag(uid) {
+  const { data, error } = await sb.from('user_tags').select('tag').maybeSingle();
+  if (error) throw error;
+  if (data?.tag) return data.tag;
+  for (let i = 0; i < 6; i++) {
+    const tag = randomTag();
+    const { error: e } = await sb.from('user_tags').insert({ user_id: uid, tag });
+    if (!e) return tag;
+    if (e.code !== '23505') throw e;
+  }
+  throw new Error('Non riesco ad assegnare un tag.');
+}
+
+export async function claimTag(tag) {
+  if (!sb || !session) throw new Error('Devi aver fatto l\'accesso.');
+  if (!navigator.onLine) throw new Error('Per cambiare il tag serve la connessione: va controllato che nessun altro lo usi.');
+  const { error } = await sb.from('user_tags').upsert({ user_id: session.user.id, tag, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  if (!error) return tag;
+  if (error.code === '23505') throw new Error(`#${tag} è già di qualcun altro. Provane un altro.`);
+  throw new Error(describe(error));
+}
+
+function describe(e) {
+  const m = `${e?.code || ''} ${e?.message || e || ''}`;
+  if (/42P01|PGRST205|does not exist|schema cache/i.test(m)) return 'Su Supabase mancano le tabelle: esegui supabase/schema.sql nel SQL Editor del progetto.';
+  if (/JWT|401|403|row-level/i.test(m)) return 'Supabase ha rifiutato la richiesta: esci e rientra.';
+  if (/fetch|network|Failed/i.test(m)) return 'Supabase non risponde. Riprovo alla prossima modifica.';
+  return `Errore di sincronizzazione: ${e?.message || e}`;
+}
+
+async function run() {
+  const uid = session.user.id;
+  const startedAt = Date.now();
+  const DB = app.db();
+  let changed = false;
+
+  // 1. scarico tutte le serie dell'account e tengo la versione più recente
+  const { data: rows, error } = await sb.from('series').select('id, data, deleted, updated_at');
+  if (error) throw error;
+  const remoteTs = {};
+  for (const r of rows) {
+    const ts = Number(r.updated_at);
+    remoteTs[r.id] = ts;
+    const local = DB.series[r.id];
+    const localTs = local ? (local.updatedAt || local.addedAt || 0) : (DB.deleted[r.id] ?? -1);
+    if (ts <= localTs) continue;
+    if (r.deleted) {
+      if (local) { delete DB.series[r.id]; changed = true; }
+      DB.deleted[r.id] = ts;
+    } else if (r.data) {
+      DB.series[r.id] = { ...r.data, updatedAt: ts };
+      delete DB.deleted[r.id];
+      changed = true;
+    }
+  }
+
+  // 2. carico quello che qui è più recente che online
+  const up = [];
+  for (const s of Object.values(DB.series)) {
+    const ts = s.updatedAt || s.addedAt || 1;
+    if (ts > (remoteTs[s.id] ?? -1)) up.push({ user_id: uid, id: Number(s.id), data: { ...s, updatedAt: ts }, deleted: false, updated_at: ts });
+  }
+  for (const [id, ts] of Object.entries(DB.deleted)) {
+    if (!DB.series[id] && ts > (remoteTs[id] ?? -1)) up.push({ user_id: uid, id: Number(id), data: null, deleted: true, updated_at: ts });
+  }
+  for (let i = 0; i < up.length; i += 200) {
+    const { error: e } = await sb.from('series').upsert(up.slice(i, i + 200), { onConflict: 'user_id,id' });
+    if (e) throw e;
+  }
+
+  // 3. impostazioni: un'unica riga, vince la più recente
+  const { data: st, error: e2 } = await sb.from('user_settings').select('data, updated_at').maybeSingle();
+  if (e2) throw e2;
+  const rts = st ? Number(st.updated_at) : -1;
+  const lts = DB.settingsAt || 0;
+  if (rts > lts) { app.setSettings(st.data, rts); changed = true; }
+  else if (lts > rts || !st) {
+    const { error: e3 } = await sb.from('user_settings').upsert({ user_id: uid, data: DB.settings, updated_at: lts || 1 }, { onConflict: 'user_id' });
+    if (e3) throw e3;
+  }
+
+  // 4. tag: la fonte è il server. Se la tabella non c'è ancora, il resto della sincronizzazione funziona lo stesso.
+  try {
+    const tag = await ensureTag(uid);
+    if (DB.tag !== tag) { DB.tag = tag; changed = true; }
+    state.tagError = null;
+  } catch (e) { state.tagError = describe(e); }
+
+  DB.syncedAt = startedAt; // tutto quello modificato prima di questo momento ora è anche online
+  app.persist();
+  return changed;
+}

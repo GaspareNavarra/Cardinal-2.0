@@ -17,19 +17,68 @@ const PRESETS = [
 const STATUS = { FINISHED: 'Concluso', RELEASING: 'In corso', NOT_YET_RELEASED: 'Non ancora uscito', CANCELLED: 'Interrotto', HIATUS: 'In pausa' };
 const FORMAT = { MANGA: 'Manga', NOVEL: 'Light novel', ONE_SHOT: 'One shot' };
 
+// Arrivo dal link della mail di conferma (?confermato=1, oppure #...type=signup / #error=...)
+const ARRIVAL = (() => {
+  const q = new URLSearchParams(location.search);
+  const h = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
+  if (h.get('error') || h.get('error_code') || q.get('error_code')) return { kind: 'error', code: h.get('error_code') || q.get('error_code') || h.get('error'), text: h.get('error_description') || q.get('error_description') };
+  if (q.has('confermato') || h.get('type') === 'signup') return { kind: 'confirmed' };
+  return null;
+})();
+
 /* ---------------- Stato ---------------- */
-let DB = load();
-function load() {
+// Ogni account ha la sua copia locale (chiave cardinal-v1:<id utente>): senza accesso non si vede nessun dato.
+// cardinal-look conserva solo l'aspetto (colore, vetro…) per la pagina di accesso.
+const LOOK_KEY = 'cardinal-look';
+const LOOK_FIELDS = ['accent', 'glass', 'blur', 'depth', 'scan'];
+let UID = null;
+const keyFor = uid => `${KEY}:${uid}`;
+const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const normalize = d => (d && d.series ? { series: d.series, settings: { ...DEFAULTS, ...d.settings }, deleted: d.deleted || {}, settingsAt: d.settingsAt || 0, syncedAt: d.syncedAt || 0, tag: d.tag || null } : null);
+const blankDB = () => ({ series: {}, settings: { ...DEFAULTS, ...(readJSON(LOOK_KEY) || {}) }, deleted: {}, settingsAt: 0 });
+let DB = blankDB();
+
+function persist() {
+  if (!UID) return;
   try {
-    const d = JSON.parse(localStorage.getItem(KEY));
-    if (d && d.series) return { series: d.series, settings: { ...DEFAULTS, ...d.settings } };
-  } catch {}
-  return { series: {}, settings: { ...DEFAULTS } };
+    localStorage.setItem(keyFor(UID), JSON.stringify(DB));
+    localStorage.setItem(LOOK_KEY, JSON.stringify(Object.fromEntries(LOOK_FIELDS.map(k => [k, DB.settings[k]]))));
+  } catch { toast('Non riesco a salvare: lo spazio del browser è pieno. Esporta un backup da Sistema.'); }
 }
+
+// Cambio di account (accesso, uscita): carica la libreria di quell'account e azzera tutto il resto.
+// La libreria salvata prima che esistessero gli account (chiave cardinal-v1) passa al primo account che entra.
+function switchUser(uid) {
+  if (uid === UID) return;
+  UID = uid;
+  if (uid) {
+    let d = normalize(readJSON(keyFor(uid)));
+    if (!d) {
+      d = normalize(readJSON(KEY)) || blankDB();
+      try { localStorage.removeItem(KEY); localStorage.removeItem('cardinal-gate'); } catch {}
+      DB = d; persist();
+    }
+    DB = d;
+  } else DB = blankDB();
+  detail = null;
+  Object.assign(searchState, { q: '', results: null, error: null, loading: false });
+  libUI.filter = '';
+  shelvesEntered = false;
+  profileEditing = false;
+  applySettings(); updateTopStat();
+}
+const signedIn = () => !!UID;
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(DB)); }
-  catch { toast('Non riesco a salvare: lo spazio del browser è pieno. Esporta un backup da Sistema.'); }
+  const fresh = checkAchievements();
+  persist(); Sync?.schedule(); drawNet();
+  if (fresh.length) announce(fresh);
 }
+let Sync = null;
+
+// ogni modifica a una serie o alle impostazioni lascia l'ora: in sincronizzazione vince la più recente
+function touch(id) { if (DB.series[id]) DB.series[id].updatedAt = Date.now(); delete DB.deleted[id]; }
+function bury(id) { DB.deleted[id] = Date.now(); delete DB.series[id]; }
+function settingsTouched() { DB.settingsAt = Date.now(); }
 
 /* ---------------- Utilità ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -108,6 +157,7 @@ function fromMedia(m) {
 function ensureInLib(s) {
   if (!DB.series[s.id]) {
     DB.series[s.id] = { ...s, owned: [], totalOverride: null, addedAt: Date.now() };
+    touch(s.id);
     return true;
   }
   return false;
@@ -116,9 +166,14 @@ function mergeInfo(s) {
   const cur = DB.series[s.id]; if (!cur) return;
   for (const [k, v] of Object.entries(s)) if (v !== undefined) cur[k] = v;
 }
+function setVols(id, field, list) {
+  DB.series[id][field] = [...new Set(list)].filter(n => n > 0).sort((a, b) => a - b);
+  touch(id);
+  save(); updateTopStat();
+}
 function setOwned(id, list) {
   DB.series[id].owned = [...new Set(list)].filter(n => n > 0).sort((a, b) => a - b);
-  DB.series[id].updatedAt = Date.now();
+  touch(id);
   save(); updateTopStat();
 }
 
@@ -140,9 +195,12 @@ function parseRange(str) {
 
 /* ---------------- Interfaccia comune ---------------- */
 const view = $('#view');
-let toastTimer;
+let toastTimer, achvUntil = 0;
 function toast(msg, action) {
+  // durante l'avviso di un obiettivo sbloccato, gli altri messaggi aspettano il loro turno
+  if (Date.now() < achvUntil) { setTimeout(() => toast(msg, action), achvUntil - Date.now() + 150); return; }
   const t = $('#toast');
+  t.className = 'toast glass';
   t.innerHTML = esc(msg) + (action ? ` <button type="button">${esc(action.label)}</button>` : '');
   if (action) t.querySelector('button').onclick = () => { action.run(); t.classList.remove('show'); };
   t.style.pointerEvents = action ? 'auto' : 'none';
@@ -173,28 +231,92 @@ const ICON = {
   back: '<svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.8 4-5.6 7.5-5.6s6.3 1.8 7.5 5.6"/></svg>',
+  offline: '<svg viewBox="0 0 24 24"><path d="M7 18h10.5a3.5 3.5 0 0 0 .6-6.95A6 6 0 0 0 7.2 9.1 4.5 4.5 0 0 0 7 18Z" stroke-dasharray="3 2.4"/><path d="m4 4 16 16"/></svg>',
   ext: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
 };
 
 /* ---------------- Router ---------------- */
 let navCount = 0;
 function route() {
-  const [, a = '', b] = (location.hash.slice(1) || '/').split('/');
+  let [, a = '', b] = (location.hash.slice(1) || '/').split('/');
+  if (!signedIn() && a !== 'accesso') { history.replaceState(null, '', '#/accesso'); a = 'accesso'; }
+  if (signedIn() && a === 'accesso') { history.replaceState(null, '', '#/profilo'); a = 'profilo'; }
   $$('.nav a').forEach(l => l.toggleAttribute('aria-current', l.dataset.nav === (a === 'manga' ? '' : a)));
   $$('.nav a').forEach(l => l.hasAttribute('aria-current') && l.setAttribute('aria-current', 'page'));
   if (a === 'cerca') renderSearch();
   else if (a === 'manga' && b) renderDetail(Number(b));
   else if (a === 'sistema') renderSettings();
+  else if (a === 'accesso') renderAuth();
+  else if (a === 'profilo') renderProfile();
   else renderLibrary();
+  document.body.classList.toggle('auth-page', a === 'accesso');
   navCount++;
 }
-addEventListener('hashchange', () => { route(); if (!location.hash.startsWith('#/cerca')) scrollTo(0, 0); view.focus({ preventScroll: true }); });
+const go = h => (location.hash === h ? route() : (location.hash = h));
+
+/* ---------------- Box che cambiano dimensione: altezza animata e dissolvenza ----------------
+   Quando un riquadro cresce o si accorcia (campo che compare, messaggio, cambio Li ho / Letti,
+   modifica del profilo…) passa dalla vecchia alla nuova altezza con una breve dissolvenza.
+   Non scatta cambiando pagina (gli elementi sono nuovi) né ridimensionando la finestra. */
+const MORPH_SEL = '.gate-box, .vol-panel, .prof-head, .acct-card, .sys-card, .plot, .lib-tools';
+const morphSize = new WeakMap(), morphing = new WeakSet();
+const morphRO = 'ResizeObserver' in window && MOTION ? new ResizeObserver(entries => {
+  for (const { target: el } of entries) {
+    const r = { height: el.offsetHeight, width: el.offsetWidth }, prev = morphSize.get(el); // misure di layout: le trasformazioni non le falsano
+    if (morphing.has(el)) continue;
+    morphSize.set(el, { h: r.height, w: r.width });
+    if (!prev || Math.abs(prev.w - r.width) > 1 || Math.abs(prev.h - r.height) < 4) continue;
+    morphing.add(el);
+    el.style.overflow = 'hidden';
+    const anim = el.animate(
+      [{ height: `${prev.h}px`, opacity: 0.55 }, { height: `${r.height}px`, opacity: 1 }],
+      { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    anim.onfinish = anim.oncancel = () => {
+      el.style.overflow = '';
+      morphing.delete(el);
+      morphSize.set(el, { h: el.offsetHeight, w: el.offsetWidth });
+    };
+  }
+}) : null;
+function watchBoxes(root) {
+  if (!morphRO || root.nodeType !== 1) return;
+  if (root.matches(MORPH_SEL)) morphRO.observe(root);
+  $$(MORPH_SEL, root).forEach(el => morphRO.observe(el));
+}
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(watchBoxes))).observe(view, { childList: true, subtree: true });
+addEventListener('hashchange', () => { if (!started) return; route(); if (!location.hash.startsWith('#/cerca')) scrollTo(0, 0); view.focus({ preventScroll: true }); });
 
 /* ============================================================
    LIBRERIA
    ============================================================ */
 let libUI = { filter: '', sort: 'recent' };
 let shelvesEntered = false;
+
+/* ---------------- Medaglie per serie ---------------- */
+// Oro: hai tutti i volumi pubblicati. Platino: li hai tutti e li hai letti tutti.
+const MEDAL = {
+  au: { sym: 'Au', name: 'Oro', text: 'hai tutta la serie' },
+  pt: { sym: 'Pt', name: 'Platino', text: "hai tutta la serie e l'hai letta tutta" },
+};
+const RANK = { au: 1, pt: 2 };
+function covers(arr, t) { const st = new Set(arr || []); for (let i = 1; i <= t; i++) if (!st.has(i)) return false; return true; }
+function medalOf(s) {
+  const t = s && totalOf(s);
+  if (!t || !covers(s.owned, t)) return null;
+  return covers(s.read, t) ? 'pt' : 'au';
+}
+const medalHTML = (m, cls = '') => `<span class="medal ${m} ${cls}" aria-hidden="true"><i>${MEDAL[m].sym}</i></span>`;
+const missingIn = (arr, t) => { const st = new Set(arr || []); let n = 0; for (let i = 1; i <= t; i++) if (!st.has(i)) n++; return n; };
+
+function medalLine(s) {
+  const t = totalOf(s); if (!t) return '';
+  const m = medalOf(s);
+  if (m === 'pt') return `<div class="medal-line">${medalHTML('pt')}<p><b>Platino.</b> Hai tutta la serie e l'hai letta tutta.</p></div>`;
+  if (m === 'au') { const n = missingIn(s.read, t); return `<div class="medal-line">${medalHTML('au')}<p><b>Oro.</b> Hai tutta la serie. Leggi ancora ${n} ${volWord(n)} per il platino.</p></div>`; }
+  const n = missingIn(s.owned, t);
+  return `<div class="medal-line">${medalHTML('au', 'locked')}<p>Ti ${n === 1 ? 'manca' : 'mancano'} ${n} ${volWord(n)} per l'oro.</p></div>`;
+}
 
 const spineH = s => 118 + (hash(s.id) % 6) * 8; // ogni serie ha la sua altezza, come i formati reali
 
@@ -207,7 +329,7 @@ function sliceOf(n, w, h, i) {
 }
 
 function spinesHTML(s) {
-  const owned = new Set(s.owned || []);
+  const owned = new Set(s.owned || []), read = new Set(s.read || []);
   const n = slotsOf(s);
   const w = n <= 12 ? 28 : n <= 24 ? 22 : n <= 48 ? 14 : n <= 90 ? 9 : 6;
   const cls = w < 20 ? (w < 12 ? ' thin hair' : ' thin') : '';
@@ -219,7 +341,7 @@ function spinesHTML(s) {
     const on = owned.has(i);
     let st = `--w:${w}px;--i:${i - 1}`;
     if (on && art) { const sl = sliceOf(n, w, h, i); st += `;--bgs:${sl.size};--x:${sl.x.toFixed(2)}%`; }
-    html += `<span class="spine${on ? (art ? ' art' : '') : ' ghost'}${cls}" style="${st}">${on && !cls && !art ? `<b class="sp-t">${title}</b>` : ''}<i class="sp-n">${i}</i></span>`;
+    html += `<span class="spine${on ? (art ? ' art' : '') : ' ghost'}${read.has(i) ? ' read' : ''}${cls}" style="${st}">${on && !cls && !art ? `<b class="sp-t">${title}</b>` : ''}<i class="sp-n">${i}</i></span>`;
   }
   return html;
 }
@@ -280,7 +402,7 @@ function renderLibrary() {
   $('#lib-sort').addEventListener('change', e => { libUI.sort = e.target.value; drawShelves(); });
   $$('[data-look]').forEach(b => b.addEventListener('click', () => {
     const on = b.dataset.look === 'art';
-    DB.settings.faceOut = on; DB.settings.spineArt = on; save();
+    DB.settings.faceOut = on; DB.settings.spineArt = on; settingsTouched(); save();
     $$('[data-look]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     drawShelves();
   }));
@@ -307,10 +429,10 @@ function drawShelves() {
   box.innerHTML = list.map((s, k) => {
     const total = totalOf(s);
     const count = total ? `${s.owned.length}/${total}` : `${s.owned.length}`;
-    const label = `${titleOf(s)}: ${s.owned.length} ${volWord(s.owned.length)}${total ? ` su ${total}` : ''}`;
+    const label = `${titleOf(s)}: ${s.owned.length} ${volWord(s.owned.length)}${total ? ` su ${total}` : ''}${medalOf(s) ? `, medaglia ${MEDAL[medalOf(s)].name}` : ''}`;
     return `<a class="run" href="#/manga/${s.id}" style="${runStyle(s, k)}" aria-label="${esc(label)}" title="${esc(titleOf(s))}">
       <span class="spines">${faceHTML(s)}${spinesHTML(s) || `<span class="spine ghost" style="--w:22px"><i class="sp-n">?</i></span>`}</span>
-      <span class="tag"><span class="tag-t">${esc(titleOf(s))}</span><span class="tag-n mono">${count}</span></span>
+      <span class="tag"><span class="tag-t">${esc(titleOf(s))}</span>${medalOf(s) ? medalHTML(medalOf(s), 'mini') : ''}<span class="tag-n mono">${count}</span></span>
     </a>`;
   }).join('');
   if (!shelvesEntered && MOTION) {
@@ -480,8 +602,8 @@ function drawDetail() {
   $('#add')?.addEventListener('click', () => { ensureInLib(cur); save(); updateTopStat(); drawDetail(); toast('Aggiunto alla libreria'); });
   $('#remove')?.addEventListener('click', () => {
     const backup = DB.series[id];
-    delete DB.series[id]; save(); updateTopStat(); drawDetail();
-    toast('Rimosso dalla libreria', { label: 'Annulla', run: () => { DB.series[id] = backup; save(); updateTopStat(); if (detail?.id === id) drawDetail(); } });
+    bury(id); save(); updateTopStat(); drawDetail();
+    toast('Rimosso dalla libreria', { label: 'Annulla', run: () => { DB.series[id] = backup; touch(id); save(); updateTopStat(); if (detail?.id === id) drawDetail(); } });
   });
   $('#more')?.addEventListener('click', () => { detail.expanded = !detail.expanded; drawDetail(); });
   drawVolumes();
@@ -491,14 +613,19 @@ function bindBack() {
   $('[data-back]')?.addEventListener('click', e => { e.preventDefault(); history.back(); });
 }
 
+let volMode = 'own'; // 'own' = tocchi per segnare i volumi che hai, 'read' = quelli letti
+
 function drawVolumes(focusN, popN) {
   const panel = $('#vol-panel'); if (!panel) return;
   const id = detail.id;
   const lib = DB.series[id];
   const cur = { ...detail.s, ...(lib || {}) };
-  const owned = new Set(lib?.owned || []);
+  const owned = new Set(lib?.owned || []), read = new Set(lib?.read || []);
+  const reading = volMode === 'read';
+  const field = reading ? 'read' : 'owned';
+  const set = reading ? read : owned;
   const total = totalOf(cur);
-  const slots = Math.max(total || 0, ...(owned.size ? owned : [0]));
+  const slots = Math.max(total || 0, ...(owned.size ? owned : [0]), ...(read.size ? read : [0]));
   const fromApi = cur.totalOverride == null && cur.apiVolumes != null;
 
   let note = '';
@@ -510,24 +637,29 @@ function drawVolumes(focusN, popN) {
 
   let tiles = '';
   for (let i = 1; i <= slots; i++) {
-    const on = owned.has(i);
-    tiles += `<button type="button" class="vt${on ? ' on' : ''}${popN === i ? ' pop' : ''}" data-n="${i}" aria-pressed="${on}" aria-label="Volume ${i}${on ? ', lo hai' : ', non lo hai'}">${i}</button>`;
+    const on = owned.has(i), rd = read.has(i);
+    tiles += `<button type="button" class="vt${on ? ' on' : ''}${rd ? ' read' : ''}${popN === i ? ' pop' : ''}" data-n="${i}" aria-pressed="${set.has(i)}" aria-label="Volume ${i}: ${on ? 'lo hai' : 'non lo hai'}${rd ? ', letto' : ''}">${i}</button>`;
   }
-  tiles += `<button type="button" class="vt add" id="vol-more" aria-label="Aggiungi il volume ${slots + 1} alla serie" title="Aggiungi il volume ${slots + 1}">+</button>`;
+  if (!reading) tiles += `<button type="button" class="vt add" id="vol-more" aria-label="Aggiungi il volume ${slots + 1} alla serie" title="Aggiungi il volume ${slots + 1}">+</button>`;
 
-  const meter = slots && slots <= 200 ? `<div class="meter" aria-hidden="true">${Array.from({ length: slots }, (_, k) => `<i class="${owned.has(k + 1) ? 'on' : ''}"></i>`).join('')}</div>` : '';
+  const meter = (src, cls) => slots && slots <= 200 ? `<div class="meter ${cls}" aria-hidden="true">${Array.from({ length: slots }, (_, k) => `<i class="${src.has(k + 1) ? 'on' : ''}"></i>`).join('')}</div>` : '';
 
   panel.innerHTML = `
     <div class="vol-head">
       <h2 class="h-sec" id="vol-h">I tuoi volumi</h2>
-      <p class="vol-count"><b class="mono">${owned.size}</b> ${total ? `di ${total} ` : ''}${owned.size === 1 ? 'volume segnato' : 'volumi segnati'}</p>
+      <div class="seg vol-mode" role="group" aria-label="Cosa segni toccando un volume">
+        <button type="button" data-vm="own" aria-pressed="${!reading}">Li ho</button>
+        <button type="button" data-vm="read" aria-pressed="${reading}">Letti</button>
+      </div>
     </div>
-    ${meter}
+    <p class="vol-count"><b class="mono">${owned.size}</b> ${total ? `di ${total} ` : ''}${owned.size === 1 ? 'posseduto' : 'posseduti'}, <b class="mono">${read.size}</b> ${read.size === 1 ? 'letto' : 'letti'}</p>
+    ${meter(owned, 'own')}${meter(read, 'read')}
+    ${medalLine(cur)}
     ${note ? `<p class="vol-note">${note}</p>` : ''}
-    <div class="vol-grid" role="group" aria-label="Volumi: tocca per segnare quelli che hai">${tiles}</div>
+    <div class="vol-grid ${reading ? 'mode-read' : ''}" role="group" aria-label="${reading ? 'Tocca i volumi che hai letto' : 'Tocca i volumi che hai'}">${tiles}</div>
     <div class="vol-tools">
       <form id="range-form">
-        <label for="range">Segna più volumi insieme</label>
+        <label for="range">${reading ? 'Segna più volumi letti insieme' : 'Segna più volumi insieme'}</label>
         <div class="row">
           <input class="field range-in" id="range" placeholder="1-5, 8, 12" inputmode="numeric" autocomplete="off">
           <button class="btn primary" type="submit" data-mode="add">Segna</button>
@@ -544,53 +676,62 @@ function drawVolumes(focusN, popN) {
         <p class="hint">${fromApi ? 'Dato di AniList. Cambialo se la tua edizione ne ha di più o di meno.' : cur.totalOverride != null ? 'Numero impostato da te.' : 'Puoi impostarlo tu.'}</p>
       </div>
       <div class="row" style="grid-column:1/-1">
-        ${slots ? `<button class="btn" type="button" id="all">Segna tutti i ${slots}</button>` : ''}
-        ${owned.size ? `<button class="btn ghost" type="button" id="none">Togli tutti</button>` : ''}
+        ${slots ? `<button class="btn" type="button" id="all">${reading ? `Tutti letti (${slots})` : `Segna tutti i ${slots}`}</button>` : ''}
+        ${set.size ? `<button class="btn ghost" type="button" id="none">${reading ? 'Nessuno letto' : 'Togli tutti'}</button>` : ''}
       </div>
     </div>`;
 
+  // ogni modifica: salva, ridisegna e, se la serie sale di medaglia, lo annuncia
   const commit = (list, msg, n, pop) => {
+    // la medaglia si annuncia prima degli obiettivi che sblocca (quelli arrivano dal salvataggio)
+    const before = medalOf(DB.series[id]);
+    const after = medalOf({ ...cur, ...(DB.series[id] || {}), [field]: list });
+    if (after && (RANK[after] || 0) > (RANK[before] || 0)) announceMedal({ ...cur, ...(DB.series[id] || {}) }, after);
     const added = ensureInLib(cur);
-    setOwned(id, list);
+    setVols(id, field, list);
     if (added) { drawDetail(); toast('Aggiunto alla libreria'); }
     else drawVolumes(n, pop);
     if (msg && !added) toast(msg);
   };
+  const word = reading ? ['letto', 'letti'] : ['segnato', 'segnati'];
 
+  $$('[data-vm]', panel).forEach(b => b.addEventListener('click', () => { volMode = b.dataset.vm; drawVolumes(); }));
   $$('.vt[data-n]', panel).forEach(b => b.addEventListener('click', () => {
     const n = Number(b.dataset.n);
-    const has = owned.has(n);
-    const list = has ? [...owned].filter(x => x !== n) : [...owned, n];
-    commit(list, null, n, has ? null : n);
+    const has = set.has(n);
+    commit(has ? [...set].filter(x => x !== n) : [...set, n], null, n, has ? null : n);
   }));
-  $('#vol-more').addEventListener('click', () => {
+  $('#vol-more')?.addEventListener('click', () => {
     const added = ensureInLib(cur);
     DB.series[id].totalOverride = slots + 1;
-    save(); updateTopStat();
+    touch(id); save(); updateTopStat();
     if (added) drawDetail(); else drawVolumes();
     $('#vol-more')?.focus();
   });
   $('#range-form').addEventListener('submit', e => {
     e.preventDefault();
     const mode = e.submitter?.dataset.mode || 'add';
-    const set = parseRange($('#range').value);
-    if (!set) { toast('Scrivi i volumi così: 1-5, 8, 12'); $('#range').focus(); return; }
-    const list = mode === 'add' ? [...owned, ...set] : [...owned].filter(x => !set.has(x));
-    commit(list, mode === 'add' ? `${set.size} ${volWord(set.size)} ${set.size === 1 ? 'segnato' : 'segnati'}` : `${set.size} ${volWord(set.size)} ${set.size === 1 ? 'tolto' : 'tolti'}`);
+    const r = parseRange($('#range').value);
+    if (!r) { toast('Scrivi i volumi così: 1-5, 8, 12'); $('#range').focus(); return; }
+    const list = mode === 'add' ? [...set, ...r] : [...set].filter(x => !r.has(x));
+    commit(list, mode === 'add' ? `${r.size} ${volWord(r.size)} ${r.size === 1 ? word[0] : word[1]}` : `${r.size} ${volWord(r.size)} ${r.size === 1 ? 'tolto' : 'tolti'}`);
   });
   $('#total').addEventListener('change', e => {
     const v = parseInt(e.target.value, 10);
+    const before = medalOf(DB.series[id]);
     ensureInLib(cur);
     const s = DB.series[id];
     s.totalOverride = Number.isFinite(v) && v > 0 ? (v === s.apiVolumes ? null : Math.min(v, 999)) : null;
-    save(); drawDetail();
+    touch(id); save(); drawDetail();
+    const after = medalOf(s);
+    if (after && (RANK[after] || 0) > (RANK[before] || 0)) announceMedal(s, after);
   });
-  $('#total-reset')?.addEventListener('click', () => { DB.series[id].totalOverride = null; save(); drawDetail(); });
-  $('#all')?.addEventListener('click', () => commit(Array.from({ length: slots }, (_, k) => k + 1), `Tutti i ${slots} volumi segnati`));
+  $('#total-reset')?.addEventListener('click', () => { DB.series[id].totalOverride = null; touch(id); save(); drawDetail(); });
+  $('#all')?.addEventListener('click', () => commit(Array.from({ length: slots }, (_, k) => k + 1), reading ? `Tutti i ${slots} volumi letti` : `Tutti i ${slots} volumi segnati`));
   $('#none')?.addEventListener('click', () => {
-    const prev = [...owned];
-    setOwned(id, []); drawVolumes();
-    toast('Volumi tolti', { label: 'Annulla', run: () => { setOwned(id, prev); if (detail?.id === id) drawVolumes(); } });
+    const prev = [...set];
+    setVols(id, field, []); drawVolumes();
+    toast(reading ? 'Letture tolte' : 'Volumi tolti', { label: 'Annulla', run: () => { setVols(id, field, prev); if (detail?.id === id) drawVolumes(); } });
   });
 
   if (focusN) panel.querySelector(`.vt[data-n="${focusN}"]`)?.focus();
@@ -608,6 +749,7 @@ function renderSettings() {
         <h1 class="h-title">Sistema</h1>
         <p class="sub">Colori, trasparenza e dati dell'archivio. Le modifiche si applicano subito.</p>
       </div>
+
 
       <div class="sys-card glass">
         <h2>Colore di sistema</h2>
@@ -656,8 +798,8 @@ function renderSettings() {
       </div>
 
       <div class="sys-card glass">
-        <h2>Dati</h2>
-        <p>La libreria vive solo su questo dispositivo. Esporta un backup ogni tanto: se cancelli i dati del browser, si perde.</p>
+        <h2>Backup</h2>
+        <p>Un file con tutta la libreria, da tenere da parte o da importare su un altro dispositivo.</p>
         <div class="row">
           <button class="btn primary" type="button" id="export">Esporta backup</button>
           <label class="btn" for="import-file">Importa backup</label>
@@ -675,7 +817,7 @@ function renderSettings() {
     });
   };
   setOut();
-  const commitSetting = (k, v, redraw) => { DB.settings[k] = v; save(); applySettings(); if (redraw) renderSettings(); else setOut(); };
+  const commitSetting = (k, v, redraw) => { DB.settings[k] = v; settingsTouched(); save(); applySettings(); if (redraw) renderSettings(); else setOut(); };
 
   $$('.sw').forEach(b => b.addEventListener('click', () => commitSetting('accent', b.dataset.hex, true)));
   $('#pick').addEventListener('input', e => { $('#hex').value = e.target.value.toUpperCase(); DB.settings.accent = e.target.value; applySettings(); });
@@ -706,7 +848,11 @@ function renderSettings() {
       if (!d || typeof d.series !== 'object') throw new Error();
       const n = Object.keys(d.series).length;
       if (!confirm(`Il backup contiene ${n} serie. Sostituire la libreria attuale?`)) return;
-      DB = { series: d.series, settings: { ...DEFAULTS, ...d.settings } };
+      const now = Date.now();
+      for (const id of Object.keys(DB.series)) if (!d.series[id]) DB.deleted[id] = now;
+      DB.series = d.series;
+      for (const id of Object.keys(DB.series)) touch(id);
+      DB.settings = { ...DEFAULTS, ...d.settings }; settingsTouched();
       save(); applySettings(); updateTopStat(); renderSettings();
       toast(`Backup importato: ${n} serie`);
     } catch { toast('Questo file non è un backup di Cardinal.'); }
@@ -716,8 +862,530 @@ function renderSettings() {
     const n = Object.keys(DB.series).length;
     if (!n) { toast('La libreria è già vuota'); return; }
     if (!confirm(`Svuotare la libreria? Togli ${n} serie e tutti i volumi segnati.`)) return;
-    const backup = DB.series; DB.series = {}; save(); updateTopStat();
-    toast('Libreria svuotata', { label: 'Annulla', run: () => { DB.series = backup; save(); updateTopStat(); } });
+    const backup = { ...DB.series };
+    for (const id of Object.keys(backup)) bury(id);
+    save(); updateTopStat();
+    toast('Libreria svuotata', { label: 'Annulla', run: () => { DB.series = backup; for (const id of Object.keys(backup)) touch(id); save(); updateTopStat(); } });
+  });
+}
+
+/* ---------------- Account: tasto in testata e pagina di accesso ---------------- */
+function savedText(st) {
+  if (st.status === 'syncing') return '<span class="cur">salvo la libreria online</span>';
+  if (st.status === 'offline') return 'Sei offline: salvo online appena torna la rete.';
+  if (st.status === 'error') return esc(st.error);
+  if (st.lastSync) return `Libreria salvata online alle ${new Date(st.lastSync).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`;
+  return '<span class="cur">salvo la libreria online</span>';
+}
+
+/* ---------------- Indicatore offline in testata ---------------- */
+// Modifiche fatte dopo l'ultimo salvataggio online riuscito
+function pendingCount() {
+  const since = DB.syncedAt || 0;
+  let n = Object.values(DB.series).filter(s => (s.updatedAt || s.addedAt || 0) > since).length;
+  n += Object.entries(DB.deleted).filter(([id, ts]) => !DB.series[id] && ts > since).length;
+  if ((DB.settingsAt || 0) > since) n++;
+  return n;
+}
+
+let netWasOff = false, netPendingAtLoss = 0;
+function drawNet() {
+  const el = $('#net'); if (!el) return;
+  const st = Sync?.state.status;
+  const off = signedIn() && (!navigator.onLine || st === 'offline');
+  const n = signedIn() ? pendingCount() : 0;
+  if (off) {
+    if (!netWasOff) { netWasOff = true; }
+    netPendingAtLoss = n;
+    el.hidden = false; el.classList.remove('busy');
+    el.innerHTML = `${ICON.offline}<b>Offline</b>${n ? `<small>${n}<span class="net-w"> da salvare</span></small>` : ''}`;
+    el.title = n ? `Sei offline. ${n} ${n === 1 ? 'modifica verrà salvata' : 'modifiche verranno salvate'} online appena torna la rete.` : 'Sei offline. Puoi continuare a usare la libreria.';
+    return;
+  }
+  if (netWasOff && st === 'syncing') {
+    el.hidden = false; el.classList.add('busy');
+    el.innerHTML = `${ICON.offline}<b class="cur">Salvo le modifiche</b>`;
+    el.title = 'Di nuovo online: salvo le modifiche fatte offline.';
+    return;
+  }
+  if (netWasOff && st !== 'syncing') {
+    netWasOff = false;
+    if (st === 'idle' && netPendingAtLoss) toast('Di nuovo online: modifiche salvate');
+    netPendingAtLoss = 0;
+  }
+  el.hidden = true;
+}
+addEventListener('online', drawNet);
+addEventListener('offline', drawNet);
+
+function drawAccountButton() {
+  const el = $('#acct'); if (!el) return;
+  el.hidden = !signedIn();
+  if (signedIn()) {
+    const p = profileOf();
+    el.className = 'acct on';
+    el.innerHTML = p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : `<span aria-hidden="true">${esc((p.name[0] || '?').toUpperCase())}</span>`;
+    el.setAttribute('aria-label', `Il tuo profilo: ${p.name}`);
+    el.title = p.tag ? `${p.name}#${p.tag}` : p.name;
+    el.dataset.state = Sync.state.status;
+  } else {
+    el.className = 'acct btn';
+    el.innerHTML = `${ICON.user}<span>Accedi</span>`;
+    el.setAttribute('aria-label', 'Accedi o crea un account');
+    el.title = '';
+    delete el.dataset.state;
+  }
+}
+
+function loginFrame(log, inner) {
+  return `<section class="login">
+    <div class="gate-box">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <div class="gate-brand">${$('.brand-mark').outerHTML}<span class="brand-word">Cardinal</span></div>
+      <pre class="boot-log mono gate-log" aria-hidden="true">${log}</pre>
+      ${inner}
+    </div>
+  </section>`;
+}
+
+function renderAuth() {
+  if (!Sync || !Sync.ready()) {
+    const err = Sync?.state.error;
+    view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi ${err ? '' : 'cur'}">identificazione</span>`, `
+      <h1 class="gate-title" id="login-title">Accedi</h1>
+      <p class="gate-lead">${err ? esc(err) : Sync && !Sync.configured ? 'Manca il collegamento a Supabase in config.js.' : !Sync && started ? 'Non riesco a raggiungere il servizio degli account. Controlla la connessione e riprova.' : 'Collego il servizio degli account…'}</p>
+      ${err || (!Sync && started) ? '<div class="row"><button class="btn primary" type="button" onclick="location.reload()">Riprova</button></div>' : ''}`);
+    return;
+  }
+  if (signedIn()) { go('#/profilo'); return; }
+  renderLogin();
+}
+
+function renderLogin() {
+  if ($('#login-form')) return; // non cancellare quello che si sta scrivendo
+  let mode = 'in';
+  view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi cur">identificazione</span>`, `
+    <h1 class="gate-title" id="login-title">Accedi</h1>
+    <p class="gate-lead">Entra per vedere la tua libreria virtuale.</p>
+    <div class="seg gate-seg" role="group" aria-label="Accedi o crea un account">
+      <button type="button" data-gmode="in" aria-pressed="true">Ho già un account</button>
+      <button type="button" data-gmode="up" aria-pressed="false">Crea account</button>
+    </div>
+    <form class="auth gate-form" id="login-form" aria-labelledby="login-title">
+      <label>Email<input class="field" id="login-email" type="email" autocomplete="email" inputmode="email" required></label>
+      <label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" minlength="6" required>
+        <small class="gate-pw-hint" hidden>Almeno 6 caratteri.</small></label>
+      <label class="pw2" hidden>Conferma password<input class="field" id="login-pass2" type="password" autocomplete="new-password" minlength="6" disabled></label>
+      <button class="btn primary gate-go" type="submit" id="login-go">Accedi</button>
+      <p class="status mono" id="login-msg" role="status"></p>
+    </form>
+`);
+
+  const setMode = m => {
+    mode = m;
+    $$('[data-gmode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.gmode === m)));
+    $('#login-title').textContent = m === 'in' ? 'Accedi' : 'Crea un account';
+    $('#login-go').textContent = m === 'in' ? 'Accedi' : 'Crea account';
+    $('#login-pass').autocomplete = m === 'in' ? 'current-password' : 'new-password';
+    $('.gate-pw-hint').hidden = m === 'in';
+    // la conferma serve solo creando l'account; disabilitata, il browser non la chiede per l'accesso
+    const pw2 = $('.pw2');
+    if (m === 'in' && !pw2.hidden && MOTION) pw2.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 }).onfinish = () => { if (mode === 'in') pw2.hidden = true; };
+    else pw2.hidden = m === 'in';
+    $('#login-pass2').disabled = m === 'in';
+    $('#login-pass2').required = m === 'up';
+    const msg = $('#login-msg'); msg.textContent = ''; msg.classList.remove('err');
+  };
+  $$('[data-gmode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.gmode)));
+  $('#login-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const email = $('#login-email').value.trim();
+    if (mode === 'up' && $('#login-pass').value !== $('#login-pass2').value) {
+      const msg = $('#login-msg');
+      msg.classList.add('err'); msg.textContent = 'Le due password non coincidono. Riscrivile uguali.';
+      $('#login-pass2').focus();
+      return;
+    }
+    const done = await authSubmit(mode, email, $('#login-pass').value, $('#login-msg'), $$('.login button'));
+    if (done) { go('#/'); return; }
+    const err = $('#login-msg').classList.contains('err');
+    if (mode === 'up' && !err) renderWaiting(email, $('#login-pass').value);
+    else if (err && $('#login-msg').textContent.includes("conferma l'email")) renderWaiting(email, $('#login-pass').value);
+  });
+  if (loginNotice) { const m = $('#login-msg'); m.textContent = loginNotice; loginNotice = null; }
+  setTimeout(() => $('#login-email')?.focus(), 60);
+}
+
+/* ---------------- Conferma dell'email ---------------- */
+let loginNotice = null;      // messaggio da mostrare all'apertura della pagina di accesso
+let confirmWelcome = false;  // l'accesso arriva dalla pagina di attesa: mostra la conferma prima di entrare
+let waitTimer = null;
+
+// Dopo "Crea account": aspetta la conferma e prova ad accedere da solo (ogni 12 s e quando torni sull'app).
+// La password resta solo in questa funzione, in memoria.
+function renderWaiting(email, pass) {
+  view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi cur">in attesa della conferma</span>`, `
+    <h1 class="gate-title">Controlla la tua email</h1>
+    <p class="gate-lead">Ti abbiamo mandato un link a <b>${esc(email)}</b>. Aprilo per attivare l'account: appena lo fai, da qui entri in automatico.</p>
+    <p class="status mono" id="wait-msg" role="status"><span class="cur">in attesa della conferma</span></p>
+    <div class="row">
+      <button class="btn" type="button" id="wait-resend">Invia di nuovo la mail</button>
+      <button class="btn ghost" type="button" id="wait-back">Torna all'accesso</button>
+    </div>
+    <p class="hint">Non la trovi? Guarda anche nella cartella spam.</p>`);
+  clearInterval(waitTimer);
+  const stop = () => { clearInterval(waitTimer); document.removeEventListener('visibilitychange', onVis); };
+  let trying = false;
+  const tryIn = async () => {
+    if (!$('#wait-msg')) { stop(); return; }
+    if (trying || !navigator.onLine) return;
+    trying = true;
+    try { confirmWelcome = true; await Sync.signIn(email, pass); stop(); }
+    catch (e) { confirmWelcome = false; if (!e.message.includes("conferma l'email") && $('#wait-msg')) $('#wait-msg').textContent = e.message; }
+    trying = false;
+  };
+  const onVis = () => { if (document.visibilityState === 'visible') tryIn(); };
+  waitTimer = setInterval(tryIn, 12000);
+  document.addEventListener('visibilitychange', onVis);
+  setTimeout(stop, 30 * 60 * 1000);
+  $('#wait-resend').addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true;
+    const m = $('#wait-msg'); m.classList.remove('err');
+    try { await Sync.resendConfirm(email); m.textContent = `Mail inviata di nuovo a ${email}.`; }
+    catch (err) { m.classList.add('err'); m.textContent = err.message; }
+    setTimeout(() => { b.disabled = false; }, 30000);
+  });
+  $('#wait-back').addEventListener('click', () => { stop(); view.innerHTML = ''; renderLogin(); });
+}
+
+// "Email confermata": spunta, tre secondi, poi l'accesso automatico
+function renderArrival(a) {
+  document.body.classList.add('auth-page');
+  if (a.kind === 'error') {
+    const used = /expired|invalid|otp/i.test(`${a.code} ${a.text}`);
+    view.innerHTML = loginFrame(`<span>system call</span>\n<span>verifica email</span>\n<span class="bad">link non valido</span>`, `
+      <h1 class="gate-title">Link non valido</h1>
+      <p class="gate-lead">${used ? 'Il link di conferma è scaduto o è già stato usato.' : 'Il link di conferma non funziona.'} Se hai già confermato l'email, accedi normalmente. Altrimenti accedi con email e password: ti proporrò di mandarti una nuova mail.</p>
+      <div class="row"><button class="btn primary" type="button" id="arr-go">Vai all'accesso</button></div>`);
+    $('#arr-go').addEventListener('click', () => go('#/accesso'));
+    return;
+  }
+  const email = signedIn() ? Sync.state.email : null;
+  view.innerHTML = loginFrame(`<span>system call</span>\n<span>verifica email</span>\n<span class="ok">identità confermata</span>`, `
+    <div class="ok-mark" aria-hidden="true">${ICON.check}</div>
+    <h1 class="gate-title">Email confermata</h1>
+    <p class="gate-lead">${email ? `L'account <b>${esc(email)}</b> è attivo.` : 'Il tuo account è attivo.'}</p>
+    <div class="countdown"><span class="cd-bar"><i></i></span><p class="hint mono" id="cd-text" aria-live="polite">Ti porto all'accesso tra 3</p></div>
+    <div class="row"><button class="btn ghost" type="button" id="arr-go">Vai subito</button></div>`);
+  let n = 3;
+  const next = () => {
+    clearInterval(t);
+    if (signedIn()) autoLogin();
+    else { loginNotice = "Email confermata. Accedi con la tua password."; go('#/accesso'); }
+  };
+  const t = setInterval(() => { n--; const el = $('#cd-text'); if (!el) return clearInterval(t); if (n <= 0) next(); else el.textContent = `Ti porto all'accesso tra ${n}`; }, 1000);
+  $('#arr-go').addEventListener('click', next);
+}
+
+// La schermata di accesso si compila da sola e fa entrare (la sessione arriva dal link o dalla pagina di attesa)
+function autoLogin() {
+  const email = Sync.state.email || '';
+  view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi cur">accesso automatico</span>`, `
+    <h1 class="gate-title">Accedi</h1>
+    <div class="auth gate-form" aria-busy="true">
+      <label>Email<input class="field" id="auto-email" readonly tabindex="-1"></label>
+      <button class="btn primary gate-go" type="button" disabled><span class="cur">Accesso in corso</span></button>
+    </div>`);
+  const input = $('#auto-email');
+  let i = 0;
+  const type = () => {
+    if (!$('#auto-email')) return;
+    input.value = email.slice(0, ++i);
+    if (i < email.length) setTimeout(type, MOTION ? 28 : 0);
+    else setTimeout(() => { go('#/'); toast('Benvenuto in Cardinal'); }, 900);
+  };
+  if (MOTION) setTimeout(type, 250); else { input.value = email; setTimeout(() => { go('#/'); toast('Benvenuto in Cardinal'); }, 400); }
+}
+
+function onSyncState() {
+  drawNet();
+  const uid = Sync.state.uid || null;
+  if (uid !== UID) {
+    switchUser(uid);
+    drawAccountButton();
+    if (started && uid && confirmWelcome) { confirmWelcome = false; renderArrival({ kind: 'confirmed' }); }
+    else if (started) go(uid ? '#/' : '#/accesso'); // uscita o sessione scaduta: subito alla pagina di accesso
+    if (uid) setTimeout(() => { const f = checkAchievements(); if (f.length) { persist(); Sync.schedule(); announce(f); } }, 1500);
+    return;
+  }
+  drawAccountButton();
+  const s = $('#acct-status');
+  if (signedIn() && s) {
+    s.innerHTML = savedText(Sync.state);
+    s.classList.toggle('err', Sync.state.status === 'error');
+    const b = $('#sync-now'); if (b) b.disabled = Sync.state.status === 'syncing';
+    return;
+  }
+  // da dentro, #/accesso esiste solo durante la conferma dell'email: non va ridisegnato
+  if (location.hash.startsWith('#/accesso') && !signedIn()) renderAuth();
+}
+
+// Accesso o creazione account. Ritorna true se l'utente è dentro.
+async function authSubmit(mode, email, pass, msg, buttons) {
+  const busy = on => buttons.forEach(b => (b.disabled = on));
+  busy(true);
+  msg.classList.remove('err'); msg.innerHTML = '<span class="cur">attendo Supabase</span>';
+  try {
+    if (mode === 'up' && await Sync.signUp(email, pass)) { busy(false); return false; }
+    if (mode === 'in') await Sync.signIn(email, pass);
+    toast('Accesso fatto');
+    return true;
+  } catch (err) {
+    msg.classList.add('err'); msg.textContent = err.message;
+    busy(false);
+    return false;
+  }
+}
+
+function onRemoteChange() {
+  applySettings(); updateTopStat(); drawAccountButton();
+  const fresh = checkAchievements();
+  if (fresh.length) { persist(); Sync?.schedule(); announce(fresh); }
+  const h = location.hash;
+  if (h.startsWith('#/accesso')) return; // conferma dell'email in corso: la pagina resta com'è
+  if (h.startsWith('#/profilo')) { if (!profileEditing) renderProfile(); }
+  else if (h.startsWith('#/manga/') && detail) drawDetail();
+  else if (h.startsWith('#/sistema')) renderSettings();
+  else if (!h.startsWith('#/cerca')) renderLibrary();
+}
+
+/* ============================================================
+   PROFILO E OBIETTIVI
+   ============================================================ */
+// Il profilo vive dentro le impostazioni (DB.settings.profile), così si salva online senza tabelle in più.
+// Gli obiettivi sbloccati (DB.settings.achievements = { id: ms }) restano sbloccati anche togliendo volumi.
+function profileOf() {
+  const p = DB.settings.profile || {};
+  const email = Sync?.state.email || '';
+  return { name: p.name || email.split('@')[0] || 'Lettore', tag: DB.tag || '', bio: p.bio || '', avatar: p.avatar || null, custom: !!p.name };
+}
+
+function libStats() {
+  let vols = 0, series = 0, complete = 0, longest = 0, run = 0, read = 0, plat = 0;
+  for (const s of Object.values(DB.series)) {
+    read += (s.read || []).length;
+    if (medalOf(s) === 'pt') plat++;
+    const o = s.owned || []; if (!o.length) continue;
+    series++; vols += o.length; longest = Math.max(longest, o.length);
+    const set = new Set(o); let r = 0; while (set.has(r + 1)) r++;
+    run = Math.max(run, r);
+    const t = totalOf(s); if (t && r >= t) complete++;
+  }
+  return { vols, series, complete, longest, run, read, plat };
+}
+
+const ACHIEVEMENTS = [
+  { id: 'vol1', key: 'vols', goal: 1, name: 'Primo volume', desc: 'Segna il primo volume della tua libreria.' },
+  { id: 'vol10', key: 'vols', goal: 10, name: 'Scaffale avviato', desc: '10 volumi in libreria.' },
+  { id: 'vol25', key: 'vols', goal: 25, name: 'Mensola piena', desc: '25 volumi in libreria.' },
+  { id: 'vol50', key: 'vols', goal: 50, name: 'Archivista', desc: '50 volumi in libreria.' },
+  { id: 'vol100', key: 'vols', goal: 100, name: 'Bibliotecario', desc: '100 volumi in libreria.' },
+  { id: 'vol250', key: 'vols', goal: 250, name: 'Custode della Grande Biblioteca', desc: '250 volumi in libreria.' },
+  { id: 'vol500', key: 'vols', goal: 500, name: 'Cardinal', desc: '500 volumi: la biblioteca è tua.' },
+  { id: 'ser3', key: 'series', goal: 3, name: 'Tre mondi', desc: 'Volumi di 3 serie diverse.' },
+  { id: 'ser10', key: 'series', goal: 10, name: 'Multiverso', desc: 'Volumi di 10 serie diverse.' },
+  { id: 'ser25', key: 'series', goal: 25, name: 'Enciclopedia', desc: 'Volumi di 25 serie diverse.' },
+  { id: 'read1', key: 'read', goal: 1, name: 'Prima lettura', desc: 'Segna il primo volume letto.' },
+  { id: 'read25', key: 'read', goal: 25, name: 'Lettore assiduo', desc: '25 volumi letti.' },
+  { id: 'read100', key: 'read', goal: 100, name: 'Divoratore', desc: '100 volumi letti.' },
+  { id: 'run10', key: 'run', goal: 10, name: 'Senza buchi', desc: 'Dal volume 1 al 10 di una serie, senza saltarne uno.' },
+  { id: 'long50', key: 'longest', goal: 50, name: 'Lunga corsa', desc: '50 volumi della stessa serie.' },
+  { id: 'comp1', key: 'complete', goal: 1, name: 'Primo oro', desc: 'Tutti i volumi pubblicati di una serie.' },
+  { id: 'comp5', key: 'complete', goal: 5, name: 'Completista', desc: '5 serie complete.' },
+  { id: 'plat1', key: 'plat', goal: 1, name: 'Primo platino', desc: 'Una serie completa e letta dal primo all\'ultimo volume.' },
+];
+
+function checkAchievements() {
+  if (!UID) return [];
+  const st = libStats(), got = DB.settings.achievements || {};
+  const fresh = ACHIEVEMENTS.filter(x => !got[x.id] && st[x.key] >= x.goal);
+  if (fresh.length) {
+    const now = Date.now();
+    DB.settings.achievements = { ...got, ...Object.fromEntries(fresh.map(x => [x.id, now])) };
+    settingsTouched();
+  }
+  return fresh;
+}
+
+const badgeHTML = x => `<span class="badge" aria-hidden="true"><i>${x.goal}</i></span>`;
+
+// Il momento dello sblocco: un avviso speciale con l'emblema che ruota in posizione. Più avvisi si mettono in fila.
+function special(html) {
+  if (Date.now() < achvUntil) { setTimeout(() => special(html), achvUntil - Date.now() + 150); return; }
+  const t = $('#toast');
+  t.className = 'toast glass achv-toast';
+  t.innerHTML = html;
+  t.style.pointerEvents = 'none';
+  requestAnimationFrame(() => t.classList.add('show'));
+  clearTimeout(toastTimer);
+  achvUntil = Date.now() + 4200;
+  toastTimer = setTimeout(() => t.classList.remove('show'), 4200);
+}
+function announce(list) {
+  const x = list[list.length - 1];
+  special(`<span class="achv on">${badgeHTML(x)}</span><span><small>${list.length > 1 ? `${list.length} obiettivi sbloccati` : 'Obiettivo sbloccato'}</small><b>${esc(x.name)}</b></span>`);
+}
+function announceMedal(s, m) {
+  special(`${medalHTML(m)}<span><small>${MEDAL[m].name}: ${MEDAL[m].text}</small><b>${esc(titleOf(s))}</b></span>`);
+}
+
+let profileEditing = false;
+const fmtDate = ts => new Date(ts).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function avatarHTML(p) {
+  return `<figure class="holo prof-av">
+    <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+    ${p.avatar ? `<img src="${esc(p.avatar)}" alt="Immagine del profilo">` : `<span class="av-initial" aria-hidden="true">${esc((p.name[0] || '?').toUpperCase())}</span>`}
+  </figure>`;
+}
+
+function renderProfile() {
+  const fresh = checkAchievements();
+  if (fresh.length) { persist(); Sync?.schedule(); announce(fresh); }
+  const p = profileOf(), st = libStats(), got = DB.settings.achievements || {}, ss = Sync.state;
+  const unlocked = ACHIEVEMENTS.filter(x => got[x.id]).length;
+
+  const head = profileEditing ? `
+    <form class="prof-head prof-form glass" id="profile-form">
+      <div class="av-pick">
+        <div id="av-preview">${avatarHTML(p)}</div>
+        <label class="btn" for="av-file">Scegli immagine</label>
+        <input type="file" id="av-file" accept="image/*" hidden>
+        <button class="btn ghost" type="button" id="av-clear" ${p.avatar ? '' : 'hidden'}>Rimuovi immagine</button>
+      </div>
+      <div class="prof-fields">
+        <div class="name-tag">
+          <label>Nome utente<input class="field" id="pf-name" maxlength="24" required value="${esc(p.custom ? p.name : '')}" placeholder="${esc(p.name)}" autocomplete="nickname"></label>
+          <label>Tag<span class="tag-in"><span aria-hidden="true">#</span><input class="field mono" id="pf-tag" maxlength="5" value="${esc(p.tag)}" placeholder="${p.tag ? esc(p.tag) : 'K7QX2'}" autocapitalize="characters" spellcheck="false"></span></label>
+        </div>
+        <p class="hint pf-tag-hint">Il tag è solo tuo: nessun altro account può usarlo. Il nome utente invece può essere uguale a quello di altri.</p>
+
+        <label>Descrizione<textarea class="field" id="pf-bio" maxlength="160" rows="3" placeholder="Cosa leggi, cosa stai cercando…">${esc(p.bio)}</textarea><small class="pf-count mono" id="pf-count">${p.bio.length}/160</small></label>
+        <p class="status mono" id="pf-msg" role="status"></p>
+        <div class="row">
+          <button class="btn primary" type="submit">Salva profilo</button>
+          <button class="btn ghost" type="button" id="pf-cancel">Annulla</button>
+        </div>
+      </div>
+    </form>` : `
+    <div class="prof-head">
+      ${avatarHTML(p)}
+      <div class="prof-id">
+        <h1 class="prof-name">${esc(p.name)}${p.tag ? `<span class="prof-tag mono">#${esc(p.tag)}</span>` : ''}</h1>
+        <p class="prof-bio ${p.bio ? '' : 'is-empty'}">${p.bio ? esc(p.bio) : 'Nessuna descrizione. Aggiungila con Modifica profilo.'}</p>
+        <button class="btn" type="button" id="prof-edit">Modifica profilo</button>
+      </div>
+    </div>`;
+
+  view.innerHTML = `
+    <section class="prof">
+      ${head}
+      <dl class="facts prof-stats">
+        <div><dt>Volumi</dt><dd class="mono">${st.vols}</dd></div>
+        <div><dt>Letti</dt><dd class="mono">${st.read}</dd></div>
+        <div><dt>Serie</dt><dd class="mono">${st.series}</dd></div>
+        <div><dt>Oro</dt><dd class="stat-medal">${medalHTML('au', 'mini')}<span class="mono">${st.complete - st.plat}</span></dd></div>
+        <div><dt>Platino</dt><dd class="stat-medal">${medalHTML('pt', 'mini')}<span class="mono">${st.plat}</span></dd></div>
+        <div><dt>Obiettivi</dt><dd class="mono">${unlocked}/${ACHIEVEMENTS.length}</dd></div>
+      </dl>
+
+      <section aria-labelledby="achv-h">
+        <div class="sec-head"><h2 class="h-sec" id="achv-h">Obiettivi</h2><p class="sub">${unlocked} di ${ACHIEVEMENTS.length} sbloccati</p></div>
+        <ul class="achv-grid">
+          ${ACHIEVEMENTS.map(x => {
+            const on = !!got[x.id], v = Math.min(st[x.key], x.goal);
+            return `<li class="achv ${on ? 'on' : ''}">
+              ${badgeHTML(x)}
+              <div class="achv-t">
+                <b>${esc(x.name)}</b>
+                <p>${esc(x.desc)}</p>
+                ${on ? `<small>Sbloccato il ${fmtDate(got[x.id])}</small>`
+                     : `<span class="prog" aria-hidden="true"><i style="width:${(v / x.goal) * 100}%"></i></span><small class="mono">${v}/${x.goal}</small>`}
+              </div>
+            </li>`;
+          }).join('')}
+        </ul>
+      </section>
+
+      <section class="glass acct-card" aria-labelledby="acct-h">
+        <h2 class="h-sec" id="acct-h">Account</h2>
+        <p>Sei dentro come <b>${esc(ss.email)}</b>. La libreria si salva online da sola.</p>
+        <p class="status mono ${ss.status === 'error' ? 'err' : ''}" id="acct-status" role="status">${savedText(ss)}</p>
+        <div class="row">
+          <button class="btn" type="button" id="sync-now" ${ss.status === 'syncing' ? 'disabled' : ''}>Salva ora</button>
+          <button class="btn danger" type="button" id="sign-out">Esci dall'account</button>
+        </div>
+        <p class="hint">Esci solo da questo dispositivo. Rientrando, ritrovi tutto com'era.</p>
+      </section>
+    </section>`;
+
+  $('#sync-now').addEventListener('click', () => Sync.syncNow());
+  $('#sign-out').addEventListener('click', async () => { await Sync.signOut(); toast('Sei uscito dall\'account'); });
+
+  if (!profileEditing) {
+    $('#prof-edit').addEventListener('click', () => { profileEditing = true; renderProfile(); $('#pf-name')?.focus(); });
+    return;
+  }
+
+  let avatar = p.avatar;
+  const preview = () => { $('#av-preview').innerHTML = avatarHTML({ ...p, avatar }); $('#av-clear').hidden = !avatar; };
+  $('#av-file').addEventListener('change', async e => {
+    const f = e.target.files?.[0]; if (!f) return;
+    try { avatar = await toAvatar(f); preview(); }
+    catch { toast('Non riesco a leggere questa immagine. Prova con un JPG o un PNG.'); }
+    e.target.value = '';
+  });
+  $('#av-clear').addEventListener('click', () => { avatar = null; preview(); });
+  $('#pf-bio').addEventListener('input', e => { $('#pf-count').textContent = `${e.target.value.length}/160`; });
+  $('#pf-tag').addEventListener('input', e => { e.target.value = e.target.value.replace(/[^a-z0-9]/gi, '').toUpperCase(); });
+  $('#pf-cancel').addEventListener('click', () => { profileEditing = false; renderProfile(); });
+  $('#profile-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('#pf-name').value.trim().replace(/\s+/g, ' ');
+    const tag = $('#pf-tag').value.trim().toUpperCase();
+    const bio = $('#pf-bio').value.trim().slice(0, 160);
+    const msg = $('#pf-msg');
+    msg.classList.add('err');
+    if (name.length < 2) { msg.textContent = 'Il nome utente deve avere almeno 2 caratteri.'; $('#pf-name').focus(); return; }
+    if (!/^[A-Z0-9]{3,5}$/.test(tag)) { msg.textContent = 'Il tag va da 3 a 5 lettere o numeri, per esempio ITA o 2077.'; $('#pf-tag').focus(); return; }
+    if (tag !== (DB.tag || '')) {
+      const buttons = $$('#profile-form button');
+      buttons.forEach(b => (b.disabled = true));
+      msg.classList.remove('err'); msg.innerHTML = '<span class="cur">controllo che il tag sia libero</span>';
+      try { await Sync.claimTag(tag); DB.tag = tag; }
+      catch (err) { msg.classList.add('err'); msg.textContent = err.message; buttons.forEach(b => (b.disabled = false)); $('#pf-tag').focus(); return; }
+    }
+    DB.settings.profile = { name, bio, avatar };
+    settingsTouched(); save();
+    profileEditing = false;
+    renderProfile(); drawAccountButton();
+    toast('Profilo salvato');
+  });
+}
+
+// Immagine del profilo: ritaglio quadrato al centro, 256 px, JPEG (circa 20-40 KB, si salva online con il profilo)
+function toAvatar(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, S, S);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('immagine')); };
+    img.src = url;
   });
 }
 
@@ -760,9 +1428,36 @@ function bootSequence() {
   });
 }
 
+let started = false;
 applySettings();
-updateTopStat();
-bootSequence().then(() => { if (!location.hash) history.replaceState(null, '', '#/'); route(); });
+
+const syncLoaded = import('./sync.js').then(async m => {
+  Sync = m;
+  m.onState(onSyncState);
+  await m.init({
+    db: () => DB,
+    persist,
+    setSettings: (data, ts) => { DB.settings = { ...DEFAULTS, ...data }; DB.settingsAt = ts; },
+    onRemoteChange,
+  });
+}).catch(() => {});
+
+// Si parte solo dopo aver capito se c'è un account: senza, l'unica pagina è quella di accesso.
+Promise.race([syncLoaded, new Promise(r => setTimeout(r, 6000))])
+  .then(() => (signedIn() && !ARRIVAL ? bootSequence() : null))
+  .then(() => {
+    started = true;
+    drawNet();
+    if (ARRIVAL) {
+      history.replaceState(null, '', location.pathname + '#/accesso'); // via ?confermato e i token dall'indirizzo
+      renderArrival(ARRIVAL);
+      drawAccountButton();
+      return;
+    }
+    if (!location.hash) history.replaceState(null, '', '#/');
+    route();
+    drawAccountButton();
+  });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

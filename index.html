@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="auth-page">
   <div class="backdrop" aria-hidden="true">
     <div class="bd-glow"></div>
     <div class="bd-stacks"></div>
@@ -51,7 +51,11 @@
         <span>Sistema</span>
       </a>
     </nav>
-    <p class="top-stat mono" id="top-stat"></p>
+    <div class="top-right">
+      <p class="net" id="net" role="status" aria-live="polite" hidden></p>
+      <p class="top-stat mono" id="top-stat"></p>
+      <a class="acct" id="acct" href="#/profilo" hidden></a>
+    </div>
   </header>
 
   <main id="view" tabindex="-1"></main>
