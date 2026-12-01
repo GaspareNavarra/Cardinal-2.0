@@ -1070,20 +1070,33 @@ function renderArrival(a) {
     $('#arr-go').addEventListener('click', () => go('#/accesso'));
     return;
   }
+  // Il conto alla rovescia è una mensola di 5 dorsi fantasma: ne arriva uno al secondo, a fila completa si entra.
+  const SECS = 5;
   const email = signedIn() ? Sync.state.email : null;
+  const where = () => (signedIn() ? 'Entri nella tua libreria' : "Ti porto all'accesso");
+  const left = n => `${where()} tra ${n} ${n === 1 ? 'secondo' : 'secondi'}`;
   view.innerHTML = loginFrame(`<span>system call</span>\n<span>verifica email</span>\n<span class="ok">identità confermata</span>`, `
     <div class="ok-mark" aria-hidden="true">${ICON.check}</div>
     <h1 class="gate-title">Email confermata</h1>
-    <p class="gate-lead">${email ? `L'account <b>${esc(email)}</b> è attivo.` : 'Il tuo account è attivo.'}</p>
-    <div class="countdown"><span class="cd-bar"><i></i></span><p class="hint mono" id="cd-text" aria-live="polite">Ti porto all'accesso tra 3</p></div>
-    <div class="row"><button class="btn ghost" type="button" id="arr-go">Vai subito</button></div>`);
-  let n = 3;
+    <p class="gate-lead">${email ? `L'account <b>${esc(email)}</b> è attivo.` : 'Il tuo account è attivo.'} Lo scaffale è pronto per i tuoi manga.</p>
+    <div class="cd-shelf" aria-hidden="true">${Array.from({ length: SECS }, (_, i) => `<span class="cd-spine" style="--i:${i}"><i class="mono">${i + 1}</i></span>`).join('')}</div>
+    <p class="hint mono cd-text" id="cd-text" role="status">${left(SECS)}</p>
+    <div class="row"><button class="btn ghost" type="button" id="arr-go">Entra subito</button></div>`);
+  let n = 0, gone = false;
   const next = () => {
-    clearInterval(t);
+    if (gone) return;
+    gone = true; clearInterval(t);
     if (signedIn()) autoLogin();
     else { loginNotice = "Email confermata. Accedi con la tua password."; go('#/accesso'); }
   };
-  const t = setInterval(() => { n--; const el = $('#cd-text'); if (!el) return clearInterval(t); if (n <= 0) next(); else el.textContent = `Ti porto all'accesso tra ${n}`; }, 1000);
+  const t = setInterval(() => {
+    const el = $('#cd-text');
+    if (!el) return clearInterval(t);
+    $$('.cd-spine')[n]?.classList.add('in');
+    n++;
+    if (n >= SECS) { clearInterval(t); el.textContent = `${where()}…`; setTimeout(next, MOTION ? 450 : 0); }
+    else el.textContent = left(SECS - n);
+  }, 1000);
   $('#arr-go').addEventListener('click', next);
 }
 
@@ -1126,8 +1139,9 @@ function onSyncState() {
     const b = $('#sync-now'); if (b) b.disabled = Sync.state.status === 'syncing';
     return;
   }
-  // da dentro, #/accesso esiste solo durante la conferma dell'email: non va ridisegnato
-  if (location.hash.startsWith('#/accesso') && !signedIn()) renderAuth();
+  // da dentro, #/accesso esiste solo durante la conferma dell'email: non va ridisegnato.
+  // Neanche da fuori va coperta la pagina d'arrivo dal link della mail (conferma o link non valido): ha il tasto #arr-go.
+  if (location.hash.startsWith('#/accesso') && !signedIn() && !$('#arr-go')) renderAuth();
 }
 
 // Accesso o creazione account. Ritorna true se l'utente è dentro.
