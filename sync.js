@@ -67,7 +67,7 @@ function authError(e) {
   if (m.includes('already registered')) return 'Esiste già un account con questa email: usa Accedi.';
   // due limiti diversi di Supabase: per indirizzo (60 s tra una mail e l'altra) e per progetto (poche mail all'ora)
   if (m.includes('security purposes')) return 'Hai appena chiesto una mail: aspetta un minuto prima di chiederne un\'altra.';
-  if (m.includes('email rate limit')) return 'Per ora non si possono mandare altre mail di conferma: il limite orario è stato raggiunto. Riprova tra un\'ora.';
+  if (m.includes('email rate limit')) return 'Per ora non si possono mandare altre mail: il limite orario è stato raggiunto. Riprova tra un\'ora.';
   if (m.includes('rate limit')) return 'Troppi tentativi di seguito. Aspetta qualche minuto e riprova.';
   if (m.includes('password')) return 'La password deve avere almeno 6 caratteri.';
   if (m.includes('fetch') || m.includes('network')) return 'Supabase non risponde. Controlla la rete o che il progetto non sia in pausa.';
@@ -122,6 +122,25 @@ export async function unlinkGoogle() {
   if (e) throw new Error(describe(e));
   const { data: d } = await sb.auth.refreshSession();
   if (d?.session) setSession(d.session);
+}
+
+// Password dimenticata: la mail porta a <app>?nuova-password=1#access_token=…&type=recovery,
+// che apre una sessione temporanea in cui si sceglie la password nuova.
+// Supabase risponde "ok" anche se l'email non ha un account (non rivela chi è iscritto).
+export async function sendReset(email) {
+  if (!navigator.onLine) throw new Error('Per mandare la mail serve la connessione.');
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: backURL('nuova-password=1') });
+  if (error) throw new Error(authError(error));
+}
+
+export async function setPassword(password) {
+  if (!navigator.onLine) throw new Error('Per salvare la password serve la connessione.');
+  const { error } = await sb.auth.updateUser({ password });
+  if (!error) return;
+  const m = (error.message || '').toLowerCase();
+  if (m.includes('different')) throw new Error('La nuova password deve essere diversa da quella di prima.');
+  if (m.includes('session') || m.includes('jwt')) throw new Error('Il link è scaduto. Chiedi una nuova mail da "Password dimenticata?".');
+  throw new Error(authError(error));
 }
 
 // scope 'local': esce solo da questo dispositivo, gli altri restano collegati

@@ -929,3 +929,7 @@ textarea.field { height: auto; padding: 10px 12px; resize: vertical; line-height
 @keyframes cd-place { from { transform: translateY(-14px); opacity: 0; } }
 .cd-text { margin: -6px 0 0; color: var(--dim); }
 #auto-email { font-family: var(--f-mono); }
+
+/* Password dimenticata: link discreto sotto il campo password */
+.gate-forgot { justify-self: start; min-height: 32px; margin: -6px 0 0 -10px; font-size: var(--t-sm); color: var(--accent); }
+.gate-forgot[hidden] { display: none; }

@@ -26,6 +26,11 @@ const ARRIVAL = (() => {
     const err = h.get('error_code') || h.get('error') || q.get('error_code') || q.get('error');
     return { kind: 'google', link: q.get('google') === 'link', error: err ? { code: err, text: h.get('error_description') || q.get('error_description') || '' } : null };
   }
+  // link della mail "Password dimenticata?"
+  if (q.has('nuova-password') || h.get('type') === 'recovery') {
+    const err = h.get('error_code') || h.get('error') || q.get('error_code') || q.get('error');
+    return { kind: 'recovery', error: err ? { code: err, text: h.get('error_description') || q.get('error_description') || '' } : null };
+  }
   if (h.get('error') || h.get('error_code') || q.get('error_code')) return { kind: 'error', code: h.get('error_code') || q.get('error_code') || h.get('error'), text: h.get('error_description') || q.get('error_description') };
   if (q.has('confermato') || h.get('type') === 'signup') return { kind: 'confirmed' };
   return null;
@@ -994,6 +999,7 @@ function renderLogin() {
       <label>Email<input class="field" id="login-email" type="email" autocomplete="email" inputmode="email" required></label>
       <label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" minlength="6" required>
         <small class="gate-pw-hint" hidden>Almeno 6 caratteri.</small></label>
+      <button class="btn ghost gate-forgot" type="button" id="login-forgot">Password dimenticata?</button>
       <label class="pw2" hidden>Conferma password<input class="field" id="login-pass2" type="password" autocomplete="new-password" minlength="6" disabled></label>
       <button class="btn primary gate-go" type="submit" id="login-go">Accedi</button>
       <p class="status mono" id="login-msg" role="status"></p>
@@ -1009,6 +1015,7 @@ function renderLogin() {
     $('#login-go').textContent = m === 'in' ? 'Accedi' : 'Crea account';
     $('#login-pass').autocomplete = m === 'in' ? 'current-password' : 'new-password';
     $('.gate-pw-hint').hidden = m === 'in';
+    $('#login-forgot').hidden = m === 'up';
     // la conferma serve solo creando l'account; disabilitata, il browser non la chiede per l'accesso
     const pw2 = $('.pw2');
     if (m === 'in' && !pw2.hidden && MOTION) pw2.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 }).onfinish = () => { if (mode === 'in') pw2.hidden = true; };
@@ -1018,6 +1025,7 @@ function renderLogin() {
     const msg = $('#login-msg'); msg.textContent = ''; msg.classList.remove('err');
   };
   $$('[data-gmode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.gmode)));
+  $('#login-forgot').addEventListener('click', () => renderForgot($('#login-email').value.trim()));
   // con Google accedere e creare l'account sono la stessa cosa: se l'account non c'è, Supabase lo crea
   $('#login-google').addEventListener('click', async () => {
     const msg = $('#login-msg'), btns = $$('.login button');
@@ -1085,6 +1093,91 @@ function renderWaiting(email, pass) {
     setTimeout(() => { b.disabled = false; }, 30000);
   });
   $('#wait-back').addEventListener('click', () => { stop(); view.innerHTML = ''; renderLogin(); });
+}
+
+/* ---------------- Password dimenticata ---------------- */
+const backToLogin = () => { view.innerHTML = ''; renderLogin(); };
+
+function renderForgot(email = '') {
+  view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi cur">recupero accesso</span>`, `
+    <h1 class="gate-title" id="forgot-title">Password dimenticata</h1>
+    <p class="gate-lead">Scrivi l'email del tuo account: ti mandiamo un link per sceglierne una nuova.</p>
+    <form class="auth gate-form" id="forgot-form" aria-labelledby="forgot-title">
+      <label>Email<input class="field" id="forgot-email" type="email" autocomplete="email" inputmode="email" required value="${esc(email)}"></label>
+      <button class="btn primary gate-go" type="submit" id="forgot-go">Invia il link</button>
+      <p class="status mono" id="forgot-msg" role="status"></p>
+    </form>
+    <div class="row"><button class="btn ghost" type="button" id="forgot-back">Torna all'accesso</button></div>
+    <p class="hint">Entri con Google? Non ti serve: usa "Continua con Google".</p>`);
+  $('#forgot-back').addEventListener('click', backToLogin);
+  $('#forgot-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const to = $('#forgot-email').value.trim(), msg = $('#forgot-msg'), btn = $('#forgot-go');
+    btn.disabled = true; msg.classList.remove('err'); msg.innerHTML = '<span class="cur">invio la mail</span>';
+    try { await Sync.sendReset(to); renderResetSent(to); }
+    catch (err) { msg.classList.add('err'); msg.textContent = err.message; btn.disabled = false; }
+  });
+  setTimeout(() => $('#forgot-email')?.focus(), 60);
+}
+
+function renderResetSent(email) {
+  view.innerHTML = loginFrame(`<span>system call</span>\n<span>recupero accesso</span>\n<span class="ok">link inviato</span>`, `
+    <h1 class="gate-title">Controlla la tua email</h1>
+    <p class="gate-lead">Se <b>${esc(email)}</b> ha un account Cardinal, ti è arrivato un link. Aprilo per scegliere la nuova password: poi entri da solo.</p>
+    <p class="status mono" id="sent-msg" role="status"></p>
+    <div class="row">
+      <button class="btn" type="button" id="sent-again" disabled>Invia di nuovo</button>
+      <button class="btn ghost" type="button" id="sent-back">Torna all'accesso</button>
+    </div>
+    <p class="hint">Non la trovi? Guarda anche nella cartella spam. Il link vale un'ora.</p>`);
+  const again = $('#sent-again');
+  setTimeout(() => { if ($('#sent-again')) again.disabled = false; }, 60000); // Supabase: una mail al minuto per indirizzo
+  again.addEventListener('click', async () => {
+    again.disabled = true;
+    const m = $('#sent-msg'); m.classList.remove('err');
+    try { await Sync.sendReset(email); m.textContent = `Mail inviata di nuovo a ${email}.`; }
+    catch (err) { m.classList.add('err'); m.textContent = err.message; }
+    setTimeout(() => { if ($('#sent-again')) again.disabled = false; }, 60000);
+  });
+  $('#sent-back').addEventListener('click', backToLogin);
+}
+
+// Arrivo dal link della mail: sessione temporanea, si sceglie la password e si entra
+function renderNewPassword(a) {
+  document.body.classList.add('auth-page');
+  if (a.error || !signedIn()) {
+    const used = !a.error || /expired|invalid|otp/i.test(`${a.error.code} ${a.error.text}`);
+    view.innerHTML = loginFrame(`<span>system call</span>\n<span>recupero accesso</span>\n<span class="bad">link non valido</span>`, `
+      <h1 class="gate-title">Link non valido</h1>
+      <p class="gate-lead">${used ? 'Il link per la nuova password è scaduto o è già stato usato.' : 'Il link per la nuova password non funziona.'} Chiedine uno nuovo: arriva in un attimo.</p>
+      <div class="row">
+        <button class="btn primary" type="button" id="np-again">Chiedi un nuovo link</button>
+        <button class="btn ghost" type="button" id="np-back">Torna all'accesso</button>
+      </div>`);
+    $('#np-again').addEventListener('click', () => renderForgot());
+    $('#np-back').addEventListener('click', backToLogin);
+    return;
+  }
+  view.innerHTML = loginFrame(`<span>system call</span>\n<span>recupero accesso</span>\n<span class="hi cur">nuova password</span>`, `
+    <h1 class="gate-title" id="np-title">Nuova password</h1>
+    <p class="gate-lead">Scegli la nuova password per <b>${esc(Sync.state.email || '')}</b>.</p>
+    <form class="auth gate-form" id="np-form" aria-labelledby="np-title">
+      <label>Nuova password<input class="field" id="np-pass" type="password" autocomplete="new-password" minlength="6" required>
+        <small class="gate-pw-hint">Almeno 6 caratteri.</small></label>
+      <label>Conferma password<input class="field" id="np-pass2" type="password" autocomplete="new-password" minlength="6" required></label>
+      <button class="btn primary gate-go" type="submit" id="np-go">Salva ed entra</button>
+      <p class="status mono" id="np-msg" role="status"></p>
+    </form>`);
+  $('#np-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const pw = $('#np-pass').value, msg = $('#np-msg'), btn = $('#np-go');
+    msg.classList.add('err');
+    if (pw !== $('#np-pass2').value) { msg.textContent = 'Le due password non coincidono. Riscrivile uguali.'; $('#np-pass2').focus(); return; }
+    btn.disabled = true; msg.classList.remove('err'); msg.innerHTML = '<span class="cur">salvo la password</span>';
+    try { await Sync.setPassword(pw); go('#/'); toast('Password aggiornata: bentornato'); }
+    catch (err) { msg.classList.add('err'); msg.textContent = err.message; btn.disabled = false; }
+  });
+  setTimeout(() => $('#np-pass')?.focus(), 60);
 }
 
 // "Email confermata": spunta, tre secondi, poi l'accesso automatico
@@ -1170,7 +1263,7 @@ function onSyncState() {
   }
   // da dentro, #/accesso esiste solo durante la conferma dell'email: non va ridisegnato.
   // Neanche da fuori va coperta la pagina d'arrivo dal link della mail (conferma o link non valido): ha il tasto #arr-go.
-  if (location.hash.startsWith('#/accesso') && !signedIn() && !$('#arr-go')) renderAuth();
+  if (location.hash.startsWith('#/accesso') && !signedIn() && !$('#arr-go, #np-again, #forgot-form, #sent-back')) renderAuth(); // pagine di conferma e recupero: non vanno coperte
 }
 
 // Accesso o creazione account. Ritorna true se l'utente è dentro.
@@ -1531,6 +1624,10 @@ Promise.race([syncLoaded, new Promise(r => setTimeout(r, 6000))])
     started = true;
     drawNet();
     if (ARRIVAL?.kind === 'google') { googleArrival(ARRIVAL); drawAccountButton(); return; }
+    if (ARRIVAL?.kind === 'recovery') {
+      history.replaceState(null, '', location.pathname + '#/accesso'); // via ?nuova-password e i token dall'indirizzo
+      renderNewPassword(ARRIVAL); drawAccountButton(); return;
+    }
     if (ARRIVAL) {
       history.replaceState(null, '', location.pathname + '#/accesso'); // via ?confermato e i token dall'indirizzo
       renderArrival(ARRIVAL);
