@@ -7,7 +7,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm';
 
 export const configured = !!(SUPABASE_URL && SUPABASE_KEY);
-export const state = { status: 'off', lastSync: null, error: null, email: null, uid: null };
+export const state = { status: 'off', lastSync: null, error: null, email: null, uid: null, name: null, avatar: null, providers: [] };
 
 let sb = null, app = null, session = null, timer = null, running = false, again = false;
 const listeners = new Set();
@@ -50,6 +50,11 @@ function setSession(s) {
   session = s;
   state.email = s?.user?.email || null;
   state.uid = s?.user?.id || null;
+  // nome e foto dell'account Google: l'app li usa come profilo finché non ne scegli di tuoi
+  const meta = s?.user?.user_metadata || {};
+  state.name = meta.full_name || meta.name || null;
+  state.avatar = meta.avatar_url || meta.picture || null;
+  state.providers = (s?.user?.identities || []).map(i => i.provider);
   if (!s) { state.status = 'off'; state.lastSync = null; }
   else if (state.status === 'off') state.status = 'idle';
   emit();
@@ -87,6 +92,36 @@ const confirmURL = () => `${location.origin}${location.pathname}?confermato=1`;
 export async function resendConfirm(email) {
   const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: confirmURL() } });
   if (error) throw new Error(authError(error));
+}
+
+// Google: si lascia l'app e si torna con la sessione nell'indirizzo (?google=… dice all'app da dove arrivi)
+const backURL = q => `${location.origin}${location.pathname}?${q}`;
+
+export async function signInWithGoogle() {
+  if (!navigator.onLine) throw new Error('Per entrare con Google serve la connessione.');
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: backURL('google=1'), queryParams: { prompt: 'select_account' } } });
+  if (error) throw new Error(authError(error));
+}
+
+// Collega Google all'account in cui sei: da lì in poi quel Google apre questa libreria
+export async function linkGoogle() {
+  if (!navigator.onLine) throw new Error('Per collegare Google serve la connessione.');
+  const { error } = await sb.auth.linkIdentity({ provider: 'google', options: { redirectTo: backURL('google=link'), queryParams: { prompt: 'select_account' } } });
+  if (error) throw new Error(/manual link/i.test(error.message) ? 'Su Supabase va attivato "Allow manual linking".' : authError(error));
+}
+
+export async function unlinkGoogle() {
+  if (!navigator.onLine) throw new Error('Per scollegare Google serve la connessione.');
+  const { data, error } = await sb.auth.getUserIdentities();
+  if (error) throw new Error(describe(error));
+  const list = data.identities || [];
+  const g = list.find(i => i.provider === 'google');
+  if (!g) return;
+  if (list.length < 2) throw new Error("Google è l'unico modo per entrare in questo account: non si può scollegare.");
+  const { error: e } = await sb.auth.unlinkIdentity(g);
+  if (e) throw new Error(describe(e));
+  const { data: d } = await sb.auth.refreshSession();
+  if (d?.session) setSession(d.session);
 }
 
 // scope 'local': esce solo da questo dispositivo, gli altri restano collegati

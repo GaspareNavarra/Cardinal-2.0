@@ -5,7 +5,7 @@ const KEY = 'cardinal-v1';
 const API = 'https://graphql.anilist.co';
 const MOTION = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const DEFAULTS = { accent: '#9D8CFF', glass: 0.5, blur: 16, depth: 0.6, scan: true, boot: true, titles: 'english', faceOut: true, spineArt: true };
+const DEFAULTS = { accent: '#9D8CFF', glass: 0.5, blur: 16, depth: 0.6, scan: true, boot: true, titles: 'english', faceOut: true, spineArt: true, libSort: 'recent', libFlip: false };
 const PRESETS = [
   { name: 'Cardinal', hex: '#9D8CFF' },
   { name: 'Sistema', hex: '#5CE1E6' },
@@ -21,6 +21,11 @@ const FORMAT = { MANGA: 'Manga', NOVEL: 'Light novel', ONE_SHOT: 'One shot' };
 const ARRIVAL = (() => {
   const q = new URLSearchParams(location.search);
   const h = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
+  // ritorno da Google (?google=1 accesso, ?google=link collegamento dal profilo)
+  if (q.has('google')) {
+    const err = h.get('error_code') || h.get('error') || q.get('error_code') || q.get('error');
+    return { kind: 'google', link: q.get('google') === 'link', error: err ? { code: err, text: h.get('error_description') || q.get('error_description') || '' } : null };
+  }
   if (h.get('error') || h.get('error_code') || q.get('error_code')) return { kind: 'error', code: h.get('error_code') || q.get('error_code') || h.get('error'), text: h.get('error_description') || q.get('error_description') };
   if (q.has('confermato') || h.get('type') === 'signup') return { kind: 'confirmed' };
   return null;
@@ -230,10 +235,13 @@ function applySettings() {
 const ICON = {
   back: '<svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  dir: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4.5 7.5 8 4l3.5 3.5"/><path d="M14 7h6M14 12h4.5M14 17h3"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.8 4-5.6 7.5-5.6s6.3 1.8 7.5 5.6"/></svg>',
   offline: '<svg viewBox="0 0 24 24"><path d="M7 18h10.5a3.5 3.5 0 0 0 .6-6.95A6 6 0 0 0 7.2 9.1 4.5 4.5 0 0 0 7 18Z" stroke-dasharray="3 2.4"/><path d="m4 4 16 16"/></svg>',
   ext: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  // logo Google a colori pieni (le linee guida di Google vogliono la "G" originale sul pulsante)
+  google: '<svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
 };
 
 /* ---------------- Router ---------------- */
@@ -244,6 +252,7 @@ function route() {
   if (signedIn() && a === 'accesso') { history.replaceState(null, '', '#/profilo'); a = 'profilo'; }
   $$('.nav a').forEach(l => l.toggleAttribute('aria-current', l.dataset.nav === (a === 'manga' ? '' : a)));
   $$('.nav a').forEach(l => l.hasAttribute('aria-current') && l.setAttribute('aria-current', 'page'));
+  if (['cerca', 'manga', 'sistema', 'accesso', 'profilo'].includes(a)) libUI.filter = ''; // il filtro per titolo non si ricorda mai
   if (a === 'cerca') renderSearch();
   else if (a === 'manga' && b) renderDetail(Number(b));
   else if (a === 'sistema') renderSettings();
@@ -290,7 +299,16 @@ addEventListener('hashchange', () => { if (!started) return; route(); if (!locat
 /* ============================================================
    LIBRERIA
    ============================================================ */
-let libUI = { filter: '', sort: 'recent' };
+// Il filtro per titolo vale solo finché resti in libreria; l'ordine (e il verso) si ricorda nelle impostazioni.
+let libUI = { filter: '' };
+const SORTS = {
+  recent: { name: 'Aggiunti di recente', top: 'Più recenti in alto', bottom: 'Più recenti in basso' },
+  alpha: { name: 'Ordine alfabetico', top: 'Dalla A alla Z', bottom: 'Dalla Z alla A' },
+  complete: { name: 'Più completi', top: 'Più completi in alto', bottom: 'Più completi in basso' },
+  missing: { name: 'Più volumi mancanti', top: 'Più mancanti in alto', bottom: 'Più mancanti in basso' },
+};
+const sortKey = () => (SORTS[DB.settings.libSort] ? DB.settings.libSort : 'recent');
+const dirLabel = () => SORTS[sortKey()][DB.settings.libFlip ? 'bottom' : 'top'];
 let shelvesEntered = false;
 
 /* ---------------- Medaglie per serie ---------------- */
@@ -386,20 +404,20 @@ function renderLibrary() {
           <button type="button" data-look="plain" aria-pressed="${!DB.settings.faceOut && !DB.settings.spineArt}">Solo dorsi</button>
         </div>
         <div class="lib-tools glass" role="search">
-          <input class="field" id="lib-filter" type="search" placeholder="Filtra per titolo" value="${esc(libUI.filter)}" aria-label="Filtra la libreria per titolo">
+          <input class="field" id="lib-filter" type="search" autocomplete="off" placeholder="Filtra per titolo" value="${esc(libUI.filter)}" aria-label="Filtra la libreria per titolo">
           <select class="field" id="lib-sort" aria-label="Ordina">
-            <option value="recent">Aggiunti di recente</option>
-            <option value="alpha">Ordine alfabetico</option>
-            <option value="complete">Più completi</option>
-            <option value="missing">Più volumi mancanti</option>
+            ${Object.entries(SORTS).map(([k, o]) => `<option value="${k}">${o.name}</option>`).join('')}
           </select>
+          <button class="btn sort-dir" type="button" id="lib-dir" aria-pressed="${!!DB.settings.libFlip}" aria-label="${dirLabel()}" title="${dirLabel()}">${ICON.dir}</button>
         </div>
       </div>
       <div class="shelves" id="shelves"></div>
     </section>`;
-  $('#lib-sort').value = libUI.sort;
+  $('#lib-sort').value = sortKey();
+  const dirBtn = () => { const b = $('#lib-dir'); b.setAttribute('aria-pressed', String(!!DB.settings.libFlip)); b.setAttribute('aria-label', dirLabel()); b.title = dirLabel(); };
   $('#lib-filter').addEventListener('input', e => { libUI.filter = e.target.value; drawShelves(); });
-  $('#lib-sort').addEventListener('change', e => { libUI.sort = e.target.value; drawShelves(); });
+  $('#lib-sort').addEventListener('change', e => { DB.settings.libSort = e.target.value; settingsTouched(); save(); dirBtn(); drawShelves(); });
+  $('#lib-dir').addEventListener('click', () => { DB.settings.libFlip = !DB.settings.libFlip; settingsTouched(); save(); dirBtn(); drawShelves(); toast(dirLabel()); });
   $$('[data-look]').forEach(b => b.addEventListener('click', () => {
     const on = b.dataset.look === 'art';
     DB.settings.faceOut = on; DB.settings.spineArt = on; settingsTouched(); save();
@@ -419,7 +437,8 @@ function drawShelves() {
     complete: (a, b) => ratio(b) - ratio(a) || b.owned.length - a.owned.length,
     missing: (a, b) => (slotsOf(b) - b.owned.length) - (slotsOf(a) - a.owned.length),
   };
-  list.sort(sorters[libUI.sort]);
+  list.sort(sorters[sortKey()]);
+  if (DB.settings.libFlip) list.reverse();
 
   const box = $('#shelves');
   if (!list.length) {
@@ -924,7 +943,7 @@ function drawAccountButton() {
   if (signedIn()) {
     const p = profileOf();
     el.className = 'acct on';
-    el.innerHTML = p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : `<span aria-hidden="true">${esc((p.name[0] || '?').toUpperCase())}</span>`;
+    el.innerHTML = p.avatar ? `<img src="${esc(p.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span aria-hidden="true">${esc((p.name[0] || '?').toUpperCase())}</span>`;
     el.setAttribute('aria-label', `Il tuo profilo: ${p.name}`);
     el.title = p.tag ? `${p.name}#${p.tag}` : p.name;
     el.dataset.state = Sync.state.status;
@@ -979,6 +998,8 @@ function renderLogin() {
       <button class="btn primary gate-go" type="submit" id="login-go">Accedi</button>
       <p class="status mono" id="login-msg" role="status"></p>
     </form>
+    <p class="gate-or" aria-hidden="true"><span>oppure</span></p>
+    <button class="btn gate-google" type="button" id="login-google">${ICON.google}<span>Continua con Google</span></button>
 `);
 
   const setMode = m => {
@@ -997,6 +1018,14 @@ function renderLogin() {
     const msg = $('#login-msg'); msg.textContent = ''; msg.classList.remove('err');
   };
   $$('[data-gmode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.gmode)));
+  // con Google accedere e creare l'account sono la stessa cosa: se l'account non c'è, Supabase lo crea
+  $('#login-google').addEventListener('click', async () => {
+    const msg = $('#login-msg'), btns = $$('.login button');
+    btns.forEach(b => (b.disabled = true));
+    msg.classList.remove('err'); msg.innerHTML = '<span class="cur">apro Google</span>';
+    try { await Sync.signInWithGoogle(); }
+    catch (err) { msg.classList.add('err'); msg.textContent = err.message; btns.forEach(b => (b.disabled = false)); }
+  });
   $('#login-form').addEventListener('submit', async e => {
     e.preventDefault();
     const email = $('#login-email').value.trim();
@@ -1181,7 +1210,9 @@ function onRemoteChange() {
 function profileOf() {
   const p = DB.settings.profile || {};
   const email = Sync?.state.email || '';
-  return { name: p.name || email.split('@')[0] || 'Lettore', tag: DB.tag || '', bio: p.bio || '', avatar: p.avatar || null, custom: !!p.name };
+  // senza scelte tue, nome e foto vengono dall'account Google (se l'hai collegato)
+  const g = Sync?.state || {};
+  return { name: p.name || g.name || email.split('@')[0] || 'Lettore', tag: DB.tag || '', bio: p.bio || '', avatar: p.avatar || g.avatar || null, custom: !!p.name, ownAvatar: !!p.avatar };
 }
 
 function libStats() {
@@ -1259,7 +1290,7 @@ const fmtDate = ts => new Date(ts).toLocaleDateString('it-IT', { day: 'numeric',
 function avatarHTML(p) {
   return `<figure class="holo prof-av">
     <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-    ${p.avatar ? `<img src="${esc(p.avatar)}" alt="Immagine del profilo">` : `<span class="av-initial" aria-hidden="true">${esc((p.name[0] || '?').toUpperCase())}</span>`}
+    ${p.avatar ? `<img src="${esc(p.avatar)}" alt="Immagine del profilo" referrerpolicy="no-referrer">` : `<span class="av-initial" aria-hidden="true">${esc((p.name[0] || '?').toUpperCase())}</span>`}
   </figure>`;
 }
 
@@ -1268,6 +1299,7 @@ function renderProfile() {
   if (fresh.length) { persist(); Sync?.schedule(); announce(fresh); }
   const p = profileOf(), st = libStats(), got = DB.settings.achievements || {}, ss = Sync.state;
   const unlocked = ACHIEVEMENTS.filter(x => got[x.id]).length;
+  const prov = ss.providers || [], hasGoogle = prov.includes('google'), hasEmail = prov.includes('email') || !prov.length;
 
   const head = profileEditing ? `
     <form class="prof-head prof-form glass" id="profile-form">
@@ -1275,7 +1307,7 @@ function renderProfile() {
         <div id="av-preview">${avatarHTML(p)}</div>
         <label class="btn" for="av-file">Scegli immagine</label>
         <input type="file" id="av-file" accept="image/*" hidden>
-        <button class="btn ghost" type="button" id="av-clear" ${p.avatar ? '' : 'hidden'}>Rimuovi immagine</button>
+        <button class="btn ghost" type="button" id="av-clear" ${p.ownAvatar ? '' : 'hidden'}>Rimuovi immagine</button>
       </div>
       <div class="prof-fields">
         <div class="name-tag">
@@ -1340,19 +1372,40 @@ function renderProfile() {
           <button class="btn danger" type="button" id="sign-out">Esci dall'account</button>
         </div>
         <p class="hint">Esci solo da questo dispositivo. Rientrando, ritrovi tutto com'era.</p>
+        <div class="methods">
+          <h3 class="h-sub">Modi per entrare</h3>
+          <ul class="method-list">
+            ${hasEmail ? `<li><span class="m-ico">${ICON.user}</span><span>Email e password</span><span class="m-on mono">attivo</span></li>` : ''}
+            <li><span class="m-ico">${ICON.google}</span><span>Google</span>${hasGoogle
+              ? `<span class="m-on mono">collegato</span>${hasEmail ? '<button class="btn ghost danger m-act" type="button" id="g-unlink">Scollega</button>' : ''}`
+              : '<button class="btn m-act" type="button" id="g-link">Collega Google</button>'}</li>
+          </ul>
+          <p class="status mono" id="g-msg" role="status"></p>
+          <p class="hint">${hasGoogle ? 'Puoi entrare con Google o con la tua email: è sempre la stessa libreria.' : 'Collegando Google potrai entrare con un tocco, ritrovando questa libreria.'}</p>
+        </div>
       </section>
     </section>`;
 
   $('#sync-now').addEventListener('click', () => Sync.syncNow());
   $('#sign-out').addEventListener('click', async () => { await Sync.signOut(); toast('Sei uscito dall\'account'); });
+  const gAct = async (btn, fn) => {
+    const msg = $('#g-msg');
+    btn.disabled = true; msg.classList.remove('err'); msg.innerHTML = '<span class="cur">attendo Google</span>';
+    try { await fn(); } catch (err) { msg.classList.add('err'); msg.textContent = err.message; btn.disabled = false; }
+  };
+  $('#g-link')?.addEventListener('click', e => gAct(e.currentTarget, () => Sync.linkGoogle()));
+  $('#g-unlink')?.addEventListener('click', e => gAct(e.currentTarget, async () => {
+    await Sync.unlinkGoogle(); toast('Google scollegato: entri con email e password'); renderProfile();
+  }));
 
   if (!profileEditing) {
     $('#prof-edit').addEventListener('click', () => { profileEditing = true; renderProfile(); $('#pf-name')?.focus(); });
     return;
   }
 
-  let avatar = p.avatar;
-  const preview = () => { $('#av-preview').innerHTML = avatarHTML({ ...p, avatar }); $('#av-clear').hidden = !avatar; };
+  // avatar = solo l'immagine scelta da te; senza, si vede quella di Google (se c'è)
+  let avatar = p.ownAvatar ? p.avatar : null;
+  const preview = () => { $('#av-preview').innerHTML = avatarHTML({ ...p, avatar: avatar || Sync.state.avatar }); $('#av-clear').hidden = !avatar; };
   $('#av-file').addEventListener('change', async e => {
     const f = e.target.files?.[0]; if (!f) return;
     try { avatar = await toAvatar(f); preview(); }
@@ -1442,6 +1495,21 @@ function bootSequence() {
   });
 }
 
+// Ritorno da Google: si ripulisce l'indirizzo e si va dove serve (libreria, profilo o di nuovo all'accesso)
+function googleArrival(a) {
+  const why = e => {
+    const t = `${e.code} ${e.text}`;
+    if (/identity_already_exists|already linked|already been linked/i.test(t)) return 'Questo account Google è già collegato a un altro account Cardinal.';
+    if (/access_denied/i.test(t)) return "Accesso con Google annullato.";
+    return `Google non ha completato l'accesso${e.text ? `: ${e.text}` : '.'}`;
+  };
+  const to = h => { history.replaceState(null, '', location.pathname + h); route(); };
+  if (a.error && signedIn()) { to('#/profilo'); toast(why(a.error)); return; }
+  if (a.error || !signedIn()) { loginNotice = a.error ? why(a.error) : 'Accesso con Google non riuscito. Riprova.'; to('#/accesso'); return; }
+  if (a.link) { to('#/profilo'); toast('Google collegato: da ora puoi entrare anche così'); return; }
+  to('#/'); toast('Benvenuto in Cardinal');
+}
+
 let started = false;
 applySettings();
 
@@ -1458,10 +1526,11 @@ const syncLoaded = import('./sync.js').then(async m => {
 
 // Si parte solo dopo aver capito se c'è un account: senza, l'unica pagina è quella di accesso.
 Promise.race([syncLoaded, new Promise(r => setTimeout(r, 6000))])
-  .then(() => (signedIn() && !ARRIVAL ? bootSequence() : null))
+  .then(() => (signedIn() && (!ARRIVAL || (ARRIVAL.kind === 'google' && !ARRIVAL.error)) ? bootSequence() : null))
   .then(() => {
     started = true;
     drawNet();
+    if (ARRIVAL?.kind === 'google') { googleArrival(ARRIVAL); drawAccountButton(); return; }
     if (ARRIVAL) {
       history.replaceState(null, '', location.pathname + '#/accesso'); // via ?confermato e i token dall'indirizzo
       renderArrival(ARRIVAL);
