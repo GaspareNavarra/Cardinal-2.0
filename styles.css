@@ -999,10 +999,22 @@ main:focus, main:focus-visible { outline: none; }
 .nav-mark { will-change: transform, width; }
 
 /* cambio pagina: la pagina nuova si "carica" dall'alto come una schermata del sistema */
-main { view-transition-name: page; }
+/* i nomi valgono solo durante il cambio (html.vt-on): un elemento con nome isola i backdrop-filter dei vetri */
+html.vt-on main { view-transition-name: page; }
+/* testata e menu restano sopra le pagine che entrano ed escono, e si vedono vivi (la pastiglia del menu scorre) */
+html.vt-on .top { view-transition-name: top; }
+html.vt-on .nav { view-transition-name: nav; }
+::view-transition-group(top), ::view-transition-group(nav) { animation: none; z-index: 10; }
+::view-transition-old(top), ::view-transition-old(nav) { display: none; }
+::view-transition-new(top), ::view-transition-new(nav) { animation: none; }
+/* nell'animazione la testata non può sfocare quello che ha sotto: diventa quasi piena per non far vedere le pagine */
+html.vt-on .top::before { background: linear-gradient(to bottom, rgba(10,11,26,.97), rgba(10,11,26,.9)); }
+/* la libreria messa da parte mentre è aperta una scheda (keepLibrary in app.js): invisibile, alta zero,
+   ma con stile e impaginazione conservati; la larghezza resta la stessa, così al ritorno non si reimpagina */
+html.vt-on main.kept, main.kept { view-transition-name: none; content-visibility: hidden; contain-intrinsic-size: auto 0px; padding-top: 0; padding-bottom: 0; }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
-::view-transition-group(page) { animation: none; }
-::view-transition-old(page) { animation: vt-out .16s ease-out both; }
+::view-transition-group(page), ::view-transition-group(page-out) { animation: none; }
+::view-transition-old(page-out) { animation: vt-out .16s ease-out both; }
 ::view-transition-new(page) { animation: vt-scan .38s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }
 @keyframes vt-scan {

@@ -1,5 +1,5 @@
 // Incrementa CACHE a ogni modifica dei file dell'app, altrimenti l'iPhone tiene la versione vecchia.
-const CACHE = 'cardinal-v30';
+const CACHE = 'cardinal-v32';
 const RUNTIME = 'cardinal-runtime';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 

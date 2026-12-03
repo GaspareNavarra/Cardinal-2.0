@@ -158,6 +158,13 @@ function aniPut(kind, key, data) {
   box[aniKey(kind, key)] = { at: Date.now(), kind, data };
   const keys = Object.keys(box);
   if (keys.length > ANI_MAX[kind]) keys.sort((a, b) => box[a].at - box[b].at).slice(0, keys.length - ANI_MAX[kind]).forEach(k => delete box[k]);
+  // scrivere tutta la cache costa: si fa a cambio pagina finito, mai a metà animazione
+  if (!aniWrite) aniWrite = setTimeout(() => afterPageChange().then(aniFlush), 400);
+}
+let aniWrite = null;
+function aniFlush() {
+  if (!aniWrite) return;
+  clearTimeout(aniWrite); aniWrite = null;
   for (let i = 0; i < 3; i++) {
     try { localStorage.setItem(ANI_KEY, JSON.stringify(aniStore)); return; }
     catch { // spazio pieno: via la metà più vecchia (la libreria ha la precedenza)
@@ -165,6 +172,7 @@ function aniPut(kind, key, data) {
     }
   }
 }
+addEventListener('pagehide', aniFlush);
 const inflight = new Map();
 // { data, cached } dalla cache se fresca, altrimenti dalla rete (una sola richiesta per volta per la stessa cosa);
 // se la rete fallisce ma c'è una copia vecchia, si usa quella.
@@ -249,7 +257,7 @@ function parseRange(str) {
 }
 
 /* ---------------- Interfaccia comune ---------------- */
-const view = $('#view');
+let view = $('#view'); // la pagina visibile (cambia quando la libreria resta da parte, vedi keepLibrary)
 let toastTimer, achvUntil = 0;
 function toast(msg, action) {
   // durante l'avviso di un obiettivo sbloccato, gli altri messaggi aspettano il loro turno
@@ -294,12 +302,49 @@ const ICON = {
   google: '<svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
 };
 
+/* ---------------- La libreria resta da parte mentre guardi una scheda ----------------
+   Aprendo una serie, la pagina della libreria non si butta: diventa invisibile (content-visibility: hidden,
+   che conserva stile e impaginazione) e al ritorno ricompare così com'era. Ricostruire e reimpaginare
+   centinaia di dorsi proprio mentre parte l'animazione la faceva andare a scatti, soprattutto sul telefono.
+   Se nel frattempo è cambiato qualcosa che la libreria mostra (volumi segnati, sincronizzazione…) si ricostruisce. */
+let page = null, libKept = null; // libKept = { el, sig }
+const LIB_FIELDS = ['id', 'titleRomaji', 'titleEnglish', 'titleNative', 'color', 'thumb', 'cover', 'owned', 'read', 'totalOverride', 'apiVolumes', 'addedAt'];
+const libSig = () => JSON.stringify([UID, DB.settings, Object.values(DB.series).map(s => LIB_FIELDS.map(k => s[k]))]);
+function newView() {
+  const el = document.createElement('main');
+  el.id = 'view'; el.tabIndex = -1;
+  return el;
+}
+function keepLibrary() {
+  dropKept();
+  const el = view, fresh = newView();
+  el.removeAttribute('id'); el.classList.add('kept'); // content-visibility: hidden la toglie anche a tastiera e lettori di schermo
+  el.before(fresh);
+  pageMO.observe(fresh, { childList: true, subtree: true });
+  view = fresh;
+  libKept = { el, sig: libSig() };
+}
+function dropKept() { libKept?.el.remove(); libKept = null; }
+function restoreLibrary() {
+  if (!libKept) return false;
+  const { el, sig } = libKept; libKept = null;
+  if (sig !== libSig() || libUI.filter) { el.remove(); return false; }
+  view.remove();
+  el.id = 'view'; el.classList.remove('kept');
+  view = el;
+  return true;
+}
+
 /* ---------------- Router ---------------- */
 let navCount = 0;
 function route() {
   let [, a = '', b] = (location.hash.slice(1) || '/').split('/');
   if (!signedIn() && a !== 'accesso') { history.replaceState(null, '', '#/accesso'); a = 'accesso'; }
   if (signedIn() && a === 'accesso') { history.replaceState(null, '', '#/profilo'); a = 'profilo'; }
+  const next = a === 'manga' && b ? 'manga' : ['cerca', 'sistema', 'accesso', 'profilo'].includes(a) ? a : 'lib';
+  if (page === 'lib' && next === 'manga' && !libUI.filter && $('#shelves .run', view)) keepLibrary();
+  else if (next !== 'lib' && next !== 'manga') dropKept();
+  page = next;
   $$('.nav a').forEach(l => l.toggleAttribute('aria-current', l.dataset.nav === (a === 'manga' ? '' : a)));
   $$('.nav a').forEach(l => l.hasAttribute('aria-current') && l.setAttribute('aria-current', 'page'));
   document.body.classList.toggle('auth-page', a === 'accesso'); // prima di misurare: sulla pagina di accesso il menu è nascosto
@@ -349,14 +394,25 @@ document.addEventListener('click', e => {
 function pageChange(run) {
   if (!MOTION || !document.startViewTransition || document.hidden) { run(); clearBook(); return; }
   // tornando dalla scheda, il libro parte dalla copertina grande
-  if (!bookId && detail?.id && $('.detail .holo img')) { bookId = String(detail.id); nameBook($('.detail .holo img')); }
+  // (solo se la copertina si vede: se hai fatto scorrere la scheda, un libro che arriva da fuori schermo sembra un errore)
+  const cover = $('.detail .holo img', view);
+  if (!bookId && detail?.id && cover && onScreen(cover)) { bookId = String(detail.id); nameBook(cover); }
+  // la pagina che esce ha un nome suo: resta dov'era e sfuma. Con un nome solo, il browser la spostava
+  // nella posizione della pagina nuova (scorsa altrove) e per un attimo la scheda saltava deformata.
+  view.style.viewTransitionName = 'page-out';
+  document.documentElement.classList.add('vt-on');
   const vt = document.startViewTransition(() => {
     $$('[style*="view-transition-name"]').forEach(el => (el.style.viewTransitionName = ''));
     run();
-    if (bookId) nameBook(bookIn(view, bookId));
+    if (bookId) { const el = bookIn(view, bookId); if (el && onScreen(el)) nameBook(el); }
   });
-  pageAnim = vt.finished.catch(() => {}).finally(() => { clearBook(); pageAnim = null; });
+  const mine = pageAnim = vt.finished.catch(() => {}).finally(() => {
+    if (pageAnim !== mine) return; // è già partito un altro cambio pagina
+    clearBook(); pageAnim = null;
+    document.documentElement.classList.remove('vt-on');
+  });
 }
+const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
 let pageAnim = null;
 // lavori che ridisegnano la pagina (dati arrivati dalla rete…) aspettano la fine del cambio pagina
 const afterPageChange = () => pageAnim || Promise.resolve();
@@ -391,7 +447,8 @@ function watchBoxes(root) {
   if (root.matches(MORPH_SEL)) morphRO.observe(root);
   $$(MORPH_SEL, root).forEach(el => morphRO.observe(el));
 }
-new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(watchBoxes))).observe(view, { childList: true, subtree: true });
+const pageMO = new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(watchBoxes)));
+pageMO.observe(view, { childList: true, subtree: true });
 /* Posizione di scorrimento: ogni voce della cronologia ha un numero (history.state.i) e la sua posizione salvata.
    Tornando indietro (o avanti) si ritrova il punto di prima; una pagina aperta da un link parte dall'alto. */
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -407,12 +464,16 @@ addEventListener('hashchange', () => {
   const back = id != null && scrollMem.has(id);
   if (id == null) { id = newEntryId(); history.replaceState({ ...(history.state || {}), i: id }, ''); }
   curEntry = id;
+  // la posizione si legge adesso: un evento di scorrimento rimasto in coda (tocchi Indietro mentre la pagina
+  // scorre ancora per inerzia) arriva dopo e la sovrascriverebbe con quella della pagina che stai lasciando
+  const y = back ? scrollMem.get(id) : location.hash.startsWith('#/cerca') ? null : 0;
   pageChange(() => {
     route();
-    if (back) scrollTo(0, scrollMem.get(id));
-    else if (!location.hash.startsWith('#/cerca')) scrollTo(0, 0);
-    view.focus({ preventScroll: true });
+    if (y != null) { scrollTo(0, y); scrollMem.set(id, y); }
   });
+  // il focus alla pagina nuova (per chi naviga da tastiera o con lettore di schermo) arriva a animazione finita:
+  // dentro il cambio pagina obbligava il browser a ricalcolare tutto e bloccava l'animazione per un secondo
+  afterPageChange().then(() => { const a = document.activeElement; if (!a || a === document.body || !a.isConnected) view.focus({ preventScroll: true }); });
 });
 
 /* ============================================================
@@ -494,6 +555,7 @@ function runStyle(s, k) {
 }
 
 function renderLibrary() {
+  if (restoreLibrary()) return; // tornando da una scheda: la libreria era solo nascosta
   const all = Object.values(DB.series);
   const vols = all.reduce((n, s) => n + s.owned.length, 0);
 
@@ -1764,7 +1826,21 @@ Promise.race([syncLoaded, new Promise(r => setTimeout(r, 6000))])
     // anche la prima pagina ha il suo numero, così tornandoci si ritrova la posizione
     if (entryId() == null) history.replaceState({ ...(history.state || {}), i: newEntryId() }, '');
     curEntry = entryId();
+    warmFonts();
   });
+
+// Il titolo originale (giapponese, coreano, cinese) usa un carattere di sistema che il browser carica solo
+// la prima volta che serve: succedeva aprendo la prima scheda, a metà animazione. Lo si carica prima, a pagina ferma.
+function warmFonts() {
+  const run = () => {
+    const w = document.createElement('p');
+    w.className = 'alt-t'; w.setAttribute('aria-hidden', 'true');
+    w.textContent = 'まんがのタイトル 漫画 漫畫 만화';
+    w.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden';
+    document.body.append(w); w.offsetWidth; w.remove();
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 3000 }); else setTimeout(run, 1500);
+}
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
