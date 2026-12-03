@@ -99,7 +99,9 @@ const hash = n => { let x = Number(n) || 0; x = ((x >>> 16) ^ x) * 0x45d9f3b; re
 
 const titleOf = s => (DB.settings.titles === 'english' ? (s.titleEnglish || s.titleRomaji) : (s.titleRomaji || s.titleEnglish)) || s.titleNative || 'Senza titolo';
 const altTitleOf = s => (DB.settings.titles === 'english' ? s.titleRomaji : s.titleEnglish);
-const totalOf = s => s.totalOverride ?? s.apiVolumes ?? null;
+// volumi della serie: quelli scritti da te, altrimenti quelli usciti in Italia (Wikipedia), altrimenti quelli di AniList
+const baseVolumes = s => itOf(s.id)?.vols ?? s.apiVolumes ?? null;
+const totalOf = s => s.totalOverride ?? baseVolumes(s);
 const ownedOf = id => DB.series[id]?.owned || [];
 const slotsOf = s => Math.max(totalOf(s) || 0, ...(s.owned?.length ? s.owned : [0]));
 const volWord = n => (n === 1 ? 'volume' : 'volumi');
@@ -173,6 +175,126 @@ function aniFlush() {
   }
 }
 addEventListener('pagehide', aniFlush);
+/* ---------------- Edizione italiana, da Wikipedia in italiano ----------------
+   AniList -> Wikidata (proprietà P8731, "ID AniList del manga") -> voce di it.wikipedia -> scheda "Fumetto e animazione".
+   Se ne prendono i volumi usciti in Italia, il totale previsto, editore ed etichetta, lo stato in Italia.
+   La serie resta quella di AniList (stesso ID): nessun doppione. Copia locale di 7 giorni, separata dalla libreria
+   (non si sincronizza: ogni dispositivo se la ricava). Le serie meno note non hanno la voce: si resta ad AniList. */
+const IT_KEY = 'cardinal-italia';
+const IT_TTL = 7 * DAY;
+const itStore = readJSON(IT_KEY) || {};
+const itOf = id => itStore[id]?.data || null;
+const itFresh = id => !!itStore[id] && Date.now() - itStore[id].at < IT_TTL;
+let itWrite = null;
+function itPut(id, data) {
+  itStore[id] = { at: Date.now(), data };
+  if (!itWrite) itWrite = setTimeout(() => afterPageChange().then(() => {
+    itWrite = null;
+    try { localStorage.setItem(IT_KEY, JSON.stringify(itStore)); } catch {}
+  }), 400);
+}
+const wikiJSON = url => fetch(url + '&format=json&origin=*').then(r => { if (!r.ok) throw new Error('Wikipedia ' + r.status); return r.json(); });
+// testo di una voce di Wikipedia senza note, link e formattazione
+const wikiClean = v => (v || '')
+  .replace(/<ref[^>]*\/>/gi, '').replace(/<ref[\s\S]*?<\/ref>/gi, '')
+  .replace(/\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1')
+  .replace(/'{2,}/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+function parseItInfobox(text) {
+  for (const m of text.matchAll(/\{\{\s*fumetto e animazione/gi)) {
+    let depth = 0, j = m.index;
+    for (; j < text.length - 1; j++) {
+      if (text[j] === '{' && text[j + 1] === '{') { depth++; j++; }
+      else if (text[j] === '}' && text[j + 1] === '}') { depth--; j++; if (!depth) break; }
+    }
+    const f = {};
+    for (const line of text.slice(m.index, j).split('\n')) {
+      const p = line.match(/^\s*\|\s*([^=|]+?)\s*=\s*(.*)$/);
+      if (p) f[p[1].toLowerCase()] ??= p[2];
+    }
+    if (!/^(manga|manhwa|manhua)/i.test(wikiClean(f.tipo))) continue; // la scheda dell'anime non serve
+    const num = k => { const n = parseInt(wikiClean(f[k]), 10); return Number.isFinite(n) && n > 0 ? n : null; };
+    const end = wikiClean(f['data fine in italiano']).toLowerCase();
+    const status = !end ? null : /corso/.test(end) ? 'in corso' : /pausa|sospes|interrot/.test(end) ? 'in pausa' : /\d{4}/.test(end) ? 'conclusa' : null;
+    // edizione italiana conclusa: spesso la voce non ripete i volumi italiani, sono quelli della serie
+    const vols = num('volumi in italiano') ?? (status === 'conclusa' ? num('volumi totali in italiano') ?? num('volumi totali') ?? num('volumi') : null);
+    const label = wikiClean(f['etichetta italiana']) || null, house = wikiClean(f['editore italiano']) || null;
+    if (!vols && !label && !house) return null; // non (ancora) pubblicato in Italia
+    return { vols, total: num('volumi totali in italiano'), label, house, status };
+  }
+  return null;
+}
+const itInflight = new Map();
+// i dati italiani della serie (o null se Wikipedia non li ha); un errore di rete non si salva: si riprova
+function itFetch(id) {
+  id = String(id);
+  if (itInflight.has(id)) return itInflight.get(id);
+  const p = (async () => {
+    const q = (await wikiJSON(`https://www.wikidata.org/w/api.php?action=query&list=search&srlimit=1&srsearch=haswbstatement:P8731=${id}`)).query?.search?.[0]?.title;
+    let data = null;
+    if (q) {
+      const page = (await wikiJSON(`https://www.wikidata.org/w/api.php?action=wbgetentities&props=sitelinks&sitefilter=itwiki&ids=${q}`)).entities?.[q]?.sitelinks?.itwiki?.title;
+      if (page) {
+        const text = (await wikiJSON(`https://it.wikipedia.org/w/api.php?action=parse&prop=wikitext&formatversion=2&redirects=1&section=0&page=${encodeURIComponent(page)}`)).parse?.wikitext || '';
+        data = parseItInfobox(text);
+        if (data) data.page = page;
+      }
+    }
+    itPut(id, data);
+    return data;
+  })().finally(() => itInflight.delete(id));
+  itInflight.set(id, p);
+  return p;
+}
+// all'avvio, con calma, i dati italiani delle serie in libreria che non li hanno o li hanno vecchi
+async function refreshItalian() {
+  let changed = false;
+  for (const id of Object.keys(DB.series).filter(k => !itFresh(k))) {
+    if (!signedIn() || !DB.series[id]) continue;
+    const before = JSON.stringify(itOf(id));
+    try { if (JSON.stringify(await itFetch(id)) !== before) changed = true; } catch { break; } // offline: al prossimo avvio
+    await new Promise(r => setTimeout(r, 250));
+  }
+  if (changed && page === 'lib' && $('#shelves', view)) afterPageChange().then(() => { if (page === 'lib') drawShelves(); });
+}
+
+/* ---------------- Copertine dei singoli volumi, da MangaDex ----------------
+   Passano dalle funzioni di Vercel in /api (MangaDex non accetta chiamate dirette da altri siti):
+   /api/mangadex trova la serie con lo stesso ID AniList e ne elenca le copertine per volume (italiana se c'è,
+   poi giapponese, poi inglese), /api/mdcover passa la miniatura. Elenco salvato sul dispositivo per 7 giorni.
+   Le regole di MangaDex chiedono di citarli (lo fa il pannello dei volumi) e niente pubblicità o servizi a pagamento. */
+const MD_KEY = 'cardinal-mangadex';
+const MD_TTL = 7 * DAY;
+const mdStore = readJSON(MD_KEY) || {};
+const mdOf = id => mdStore[id]?.data || null;
+// le copie salvate prima delle varianti vanno richieste di nuovo
+const mdFresh = id => !!mdStore[id] && Date.now() - mdStore[id].at < MD_TTL && (!mdStore[id].data || !!mdStore[id].data.variants);
+const mdURL = (d, f, big) => `/api/mdcover?m=${d.id}&f=${encodeURIComponent(f)}${big ? '&s=512' : ''}`;
+const mdCover = (id, n) => { const d = mdOf(id), f = d?.covers?.[n]; return f ? mdURL(d, f) : null; };
+let mdWrite = null;
+const mdInflight = new Map();
+function mdFetch(s) {
+  const id = String(s.id);
+  if (mdInflight.has(id)) return mdInflight.get(id);
+  const q = new URLSearchParams({ al: id, t: s.titleRomaji || '', e: s.titleEnglish || '' });
+  const p = fetch(`api/mangadex?${q}`).then(r => { if (!r.ok) throw new Error('MangaDex ' + r.status); return r.json(); }).then(d => {
+    const data = d.id && Object.keys(d.covers || {}).length ? { id: d.id, covers: d.covers, locales: d.locales, variants: d.variants || {} } : null;
+    mdStore[id] = { at: Date.now(), data };
+    if (!mdWrite) mdWrite = setTimeout(() => afterPageChange().then(() => {
+      mdWrite = null;
+      try { localStorage.setItem(MD_KEY, JSON.stringify(mdStore)); } catch {}
+    }), 400);
+    return data;
+  }).finally(() => mdInflight.delete(id));
+  mdInflight.set(id, p);
+  return p;
+}
+// nella scheda: se mancano le copertine dei volumi si chiedono, e arrivate si ridisegna solo il pannello dei volumi
+function mdLoad(id, s) {
+  if (mdFresh(id) || !s || !(s.titleRomaji || s.titleEnglish)) return;
+  const before = JSON.stringify(mdOf(id));
+  mdFetch(s).then(d => afterPageChange().then(() => { if (detail?.id === id && JSON.stringify(d) !== before) { drawVolumes(); drawCovers(); } }), () => {});
+}
+
 const inflight = new Map();
 // { data, cached } dalla cache se fresca, altrimenti dalla rete (una sola richiesta per volta per la stessa cosa);
 // se la rete fallisce ma c'è una copia vecchia, si usa quella.
@@ -292,6 +414,7 @@ function applySettings() {
 
 const ICON = {
   back: '<svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   dir: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4.5 7.5 8 4l3.5 3.5"/><path d="M14 7h6M14 12h4.5M14 17h3"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
@@ -309,7 +432,7 @@ const ICON = {
    Se nel frattempo è cambiato qualcosa che la libreria mostra (volumi segnati, sincronizzazione…) si ricostruisce. */
 let page = null, libKept = null; // libKept = { el, sig }
 const LIB_FIELDS = ['id', 'titleRomaji', 'titleEnglish', 'titleNative', 'color', 'thumb', 'cover', 'owned', 'read', 'totalOverride', 'apiVolumes', 'addedAt'];
-const libSig = () => JSON.stringify([UID, DB.settings, Object.values(DB.series).map(s => LIB_FIELDS.map(k => s[k]))]);
+const libSig = () => JSON.stringify([UID, DB.settings, Object.values(DB.series).map(s => [...LIB_FIELDS.map(k => s[k]), itOf(s.id)?.vols])]);
 function newView() {
   const el = document.createElement('main');
   el.id = 'view'; el.tabIndex = -1;
@@ -734,6 +857,11 @@ function renderDetail(id) {
   if (upToDate && DB.series[id]) mergeInfo(fromMedia(saved.data.Media));
   detail = { id, s: known ? { ...known } : null, loading: !upToDate, error: null, expanded: false };
   drawDetail();
+  if (!itFresh(id)) {
+    const before = JSON.stringify(itOf(id));
+    itFetch(id).then(d => afterPageChange().then(() => { if (detail?.id === id && JSON.stringify(d) !== before) drawDetail(); }), () => {});
+  }
+  mdLoad(id, detail.s);
   if (upToDate) return; // scheda aggiornata da meno di 3 giorni: niente rete
   // i dati di AniList arrivano spesso a metà del cambio pagina: si ridisegna a animazione finita
   aniQuery('detail', id, Q_DETAIL, { id }).then(({ data: d }) => afterPageChange().then(() => {
@@ -742,6 +870,7 @@ function renderDetail(id) {
     if (DB.series[id]) { mergeInfo(fresh); save(); }
     detail.s = { ...(detail.s || {}), ...fresh, owned: ownedOf(id), totalOverride: DB.series[id]?.totalOverride ?? null };
     detail.loading = false; drawDetail();
+    mdLoad(id, detail.s);
   }), e => afterPageChange().then(() => {
     if (!detail || detail.id !== id) return;
     // con i dati già salvati (libreria o visita precedente) la scheda è completa: l'errore non serve mostrarlo
@@ -768,6 +897,8 @@ function drawDetail() {
   const years = cur.year ? (cur.endYear && cur.endYear !== cur.year ? `${cur.year}–${cur.endYear}` : cur.status === 'RELEASING' ? `dal ${cur.year}` : `${cur.year}`) : '—';
   const total = totalOf(cur);
   const desc = cur.description;
+  const it = itOf(id);
+  const itHouse = it && [it.label, it.house && it.house !== it.label ? it.house : null].filter(Boolean).join(', ');
 
   view.innerHTML = `
     ${backButton()}
@@ -781,8 +912,12 @@ function drawDetail() {
           <h1>${esc(titleOf(cur))}</h1>
           ${alt || cur.titleNative ? `<p class="alt-t">${esc([alt, cur.titleNative].filter(Boolean).join('  /  '))}</p>` : ''}
           <dl class="facts">
-            <div><dt>Volumi pubblicati</dt><dd class="mono">${total ?? 'non noti'}</dd></div>
-            <div><dt>Stato</dt><dd>${esc(STATUS[cur.status] || '—')}</dd></div>
+            ${it?.vols
+              ? `<div><dt>Volumi in Italia</dt><dd class="mono">${it.vols}${it.total > it.vols ? ` di ${it.total}` : ''}</dd></div>
+                 ${cur.apiVolumes ? `<div><dt>In Giappone</dt><dd class="mono">${cur.apiVolumes}</dd></div>` : ''}`
+              : `<div><dt>Volumi pubblicati</dt><dd class="mono">${total ?? 'non noti'}</dd></div>`}
+            <div><dt>Stato</dt><dd>${esc(STATUS[cur.status] || '—')}${it?.status ? `<small class="it-st">in Italia ${esc(it.status)}</small>` : ''}</dd></div>
+            ${itHouse ? `<div><dt>Edizione italiana</dt><dd>${esc(itHouse)}</dd></div>` : ''}
             <div><dt>Anni</dt><dd class="mono">${esc(years)}</dd></div>
             ${cur.authors?.length ? `<div><dt>${cur.authors.length > 1 ? 'Autori' : 'Autore'}</dt><dd>${esc(cur.authors.join(', '))}</dd></div>` : ''}
             ${cur.format && cur.format !== 'MANGA' ? `<div><dt>Formato</dt><dd>${esc(FORMAT[cur.format] || cur.format)}</dd></div>` : ''}
@@ -801,12 +936,14 @@ function drawDetail() {
                    ${desc.length > 420 ? `<button class="btn ghost" type="button" id="more">${detail.expanded ? 'Mostra meno' : 'Leggi tutto'}</button>` : ''}
                    <a class="btn ghost" target="_blank" rel="noopener" href="https://translate.google.com/?sl=auto&tl=it&op=translate&text=${encodeURIComponent(desc.slice(0, 4500))}">Traduci in italiano ${ICON.ext}</a>
                    ${cur.url ? `<a class="btn ghost" target="_blank" rel="noopener" href="${esc(cur.url)}">Apri su AniList ${ICON.ext}</a>` : ''}
+                   ${it?.page ? `<a class="btn ghost" target="_blank" rel="noopener" href="https://it.wikipedia.org/wiki/${encodeURIComponent(it.page.replace(/ /g, '_'))}">Apri su Wikipedia ${ICON.ext}</a>` : ''}
                  </div>`
               : `<p class="status mono ${error ? 'err' : ''}">${loading ? '<span class="cur">recupero la trama</span>' : error ? esc(error) : 'AniList non ha una trama per questa serie.'}</p>`}
           </section>
         </div>
       </div>
       <section class="vol-panel glass" id="vol-panel" aria-labelledby="vol-h"></section>
+      <section class="cv-shelf" id="cv-shelf" aria-labelledby="cv-h" hidden></section>
     </article>`;
   bindBack();
   $('#add')?.addEventListener('click', () => { ensureInLib(cur); save(); updateTopStat(); drawDetail(); toast('Aggiunto alla libreria'); });
@@ -817,6 +954,96 @@ function drawDetail() {
   });
   $('#more')?.addEventListener('click', () => { detail.expanded = !detail.expanded; drawDetail(); });
   drawVolumes();
+  drawCovers();
+}
+
+/* ---------------- Copertine dei volumi nella scheda ----------------
+   Una fila di copertine (quelle che hai accese, le altre spente) e, toccandone una, il visore a tutto schermo.
+   Una copertina per volume: l'edizione italiana se c'è, altrimenti la giapponese. Le varianti sono le copertine
+   alternative della stessa edizione (non la stessa copertina in un'altra lingua): compaiono solo se esistono. */
+const LOCALE_NAMES = (() => { try { return new Intl.DisplayNames(['it'], { type: 'language' }); } catch { return null; } })();
+const localeName = l => {
+  const fixed = { it: 'italiana', ja: 'giapponese', en: 'inglese', fr: 'francese', es: 'spagnola', 'es-la': 'latinoamericana', de: 'tedesca', 'pt-br': 'brasiliana', zh: 'cinese', 'zh-hk': 'di Hong Kong', ko: 'coreana' };
+  if (fixed[l]) return `Edizione ${fixed[l]}`;
+  const n = l && LOCALE_NAMES?.of(l);
+  return n ? `Edizione in ${n}` : 'Edizione';
+};
+const mdVariants = (d, n) => {
+  if (!d?.covers?.[n]) return [];
+  const l = d.locales?.[n] || '';
+  const same = (d.variants?.[n] || []).filter(x => x.l === l);
+  return same.length ? same : [{ f: d.covers[n], l }];
+};
+
+function drawCovers() {
+  const box = $('#cv-shelf'); if (!box || !detail) return;
+  const id = detail.id, d = mdOf(id);
+  const nums = d ? Object.keys(d.covers || {}).map(Number).sort((a, b) => a - b) : [];
+  box.hidden = !nums.length;
+  if (!nums.length) { box.innerHTML = ''; return; }
+  const owned = new Set(DB.series[id]?.owned || []);
+  const extra = nums.reduce((k, n) => k + Math.max(0, mdVariants(d, n).length - 1), 0);
+  box.innerHTML = `
+    <div class="cv-head">
+      <h2 class="h-sec" id="cv-h">Copertine</h2>
+      <p class="hint">${nums.length} ${volWord(nums.length)}${extra ? `, ${extra} ${extra === 1 ? 'variante' : 'varianti'}` : ''}. Copertine da <a href="https://mangadex.org/title/${d.id}" target="_blank" rel="noopener">MangaDex</a>.</p>
+    </div>
+    <div class="cv-row" role="list">
+      ${nums.map(n => {
+        const k = mdVariants(d, n).length;
+        return `<button type="button" role="listitem" class="cv-it${owned.has(n) ? ' on' : ''}" data-cv="${n}" aria-label="Volume ${n}${owned.has(n) ? ', lo hai' : ''}${k > 1 ? `, ${k} copertine` : ''}: vedi la copertina">
+          <img src="${mdCover(id, n)}" alt="" loading="lazy" decoding="async" width="128" height="192">
+          <span class="cv-n mono">${n}</span>${k > 1 ? `<span class="cv-k">${k}</span>` : ''}
+        </button>`;
+      }).join('')}
+    </div>`;
+  $$('[data-cv]', box).forEach(b => b.addEventListener('click', () => openCoverViewer(Number(b.dataset.cv), 0, b)));
+}
+
+// visore: volume n, variante v. Frecce (anche da tastiera) per i volumi, miniature per le varianti, Esc per chiudere.
+function openCoverViewer(n, v, from) {
+  const id = detail?.id, d = mdOf(id); if (!d) return;
+  const nums = Object.keys(d.covers).map(Number).sort((a, b) => a - b);
+  let ov = $('.cv-view');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.className = 'cv-view';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+    document.body.append(ov);
+    requestAnimationFrame(() => ov.classList.add('on'));
+    const close = () => {
+      removeEventListener('keydown', onKey);
+      ov.classList.remove('on');
+      setTimeout(() => ov.remove(), MOTION ? 220 : 0);
+      ov.__from?.focus({ preventScroll: true });
+    };
+    const onKey = e => {
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowLeft') ov.querySelector('.cv-prev')?.click();
+      else if (e.key === 'ArrowRight') ov.querySelector('.cv-next')?.click();
+    };
+    addEventListener('keydown', onKey);
+    ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('.cv-x')) close(); });
+    ov.__from = from;
+  }
+  const list = mdVariants(d, n), cur = list[v] || list[0];
+  const i = nums.indexOf(n), prev = nums[i - 1], next = nums[i + 1];
+  const has = (DB.series[id]?.owned || []).includes(n);
+  ov.setAttribute('aria-label', `Copertina del volume ${n}`);
+  ov.innerHTML = `
+    <button type="button" class="cv-x" aria-label="Chiudi">${ICON.close}</button>
+    <figure class="cv-big">
+      <img src="${mdURL(d, cur.f, true)}" alt="Copertina del volume ${n}, ${esc(localeName(cur.l).toLowerCase())}">
+      <figcaption><b>Volume ${n}</b><span>${esc(localeName(cur.l))}${list.length > 1 ? `, ${v + 1} di ${list.length}` : ''}${has ? ', lo hai' : ''}</span></figcaption>
+    </figure>
+    ${prev != null ? `<button type="button" class="cv-prev" aria-label="Volume ${prev}">${ICON.back}</button>` : ''}
+    ${next != null ? `<button type="button" class="cv-next" aria-label="Volume ${next}">${ICON.back}</button>` : ''}
+    ${list.length > 1 ? `<div class="cv-vars" role="group" aria-label="Varianti del volume ${n}">${list.map((x, k) => `
+      <button type="button" data-var="${k}" aria-pressed="${k === v}" aria-label="${esc(localeName(x.l))}"><img src="${mdURL(d, x.f)}" alt="" loading="lazy" decoding="async"><span>${esc(x.l || '?')}</span></button>`).join('')}</div>` : ''}`;
+  ov.querySelector('.cv-prev')?.addEventListener('click', () => openCoverViewer(prev, 0));
+  ov.querySelector('.cv-next')?.addEventListener('click', () => openCoverViewer(next, 0));
+  $$('[data-var]', ov).forEach(b => b.addEventListener('click', () => openCoverViewer(n, Number(b.dataset.var))));
+  (ov.querySelector('[aria-pressed="true"]') || ov.querySelector('.cv-x')).focus({ preventScroll: true });
 }
 
 function bindBack() {
@@ -836,7 +1063,8 @@ function drawVolumes(focusN, popN) {
   const set = reading ? read : owned;
   const total = totalOf(cur);
   const slots = Math.max(total || 0, ...(owned.size ? owned : [0]), ...(read.size ? read : [0]));
-  const fromApi = cur.totalOverride == null && cur.apiVolumes != null;
+  const base = baseVolumes(cur), baseIt = itOf(id)?.vols != null;
+  const fromApi = cur.totalOverride == null && base != null;
 
   let note = '';
   if (!total && !detail.loading) {
@@ -848,7 +1076,8 @@ function drawVolumes(focusN, popN) {
   let tiles = '';
   for (let i = 1; i <= slots; i++) {
     const on = owned.has(i), rd = read.has(i);
-    tiles += `<button type="button" class="vt${on ? ' on' : ''}${rd ? ' read' : ''}${popN === i ? ' pop' : ''}" data-n="${i}" aria-pressed="${set.has(i)}" aria-label="Volume ${i}: ${on ? 'lo hai' : 'non lo hai'}${rd ? ', letto' : ''}">${i}</button>`;
+    const cv = mdCover(id, i);
+    tiles += `<button type="button" class="vt${on ? ' on' : ''}${rd ? ' read' : ''}${cv ? ' cv' : ''}${popN === i ? ' pop' : ''}"${cv ? ` style="--vc:url('${cv}')"` : ''} data-n="${i}" aria-pressed="${set.has(i)}" aria-label="Volume ${i}: ${on ? 'lo hai' : 'non lo hai'}${rd ? ', letto' : ''}">${i}</button>`;
   }
   if (!reading) tiles += `<button type="button" class="vt add" id="vol-more" aria-label="Aggiungi il volume ${slots + 1} alla serie" title="Aggiungi il volume ${slots + 1}">+</button>`;
 
@@ -881,9 +1110,9 @@ function drawVolumes(focusN, popN) {
         <label for="total">Volumi pubblicati</label>
         <div class="row">
           <input class="field total-in" id="total" type="number" min="0" max="999" inputmode="numeric" value="${total ?? ''}" placeholder="?">
-          ${cur.totalOverride != null && cur.apiVolumes != null ? `<button class="btn ghost" type="button" id="total-reset">Usa AniList (${cur.apiVolumes})</button>` : ''}
+          ${cur.totalOverride != null && base != null ? `<button class="btn ghost" type="button" id="total-reset">${baseIt ? 'Usa i volumi italiani' : 'Usa AniList'} (${base})</button>` : ''}
         </div>
-        <p class="hint">${fromApi ? 'Dato di AniList. Cambialo se la tua edizione ne ha di più o di meno.' : cur.totalOverride != null ? 'Numero impostato da te.' : 'Puoi impostarlo tu.'}</p>
+        <p class="hint">${fromApi ? (baseIt ? 'Volumi usciti in Italia secondo Wikipedia. Cambialo se la tua edizione ne ha di più o di meno.' : 'Dato di AniList. Cambialo se la tua edizione ne ha di più o di meno.') : cur.totalOverride != null ? 'Numero impostato da te.' : 'Puoi impostarlo tu.'}</p>
       </div>
       <div class="row" style="grid-column:1/-1">
         ${slots ? `<button class="btn" type="button" id="all">${reading ? `Tutti letti (${slots})` : `Segna tutti i ${slots}`}</button>` : ''}
@@ -903,6 +1132,8 @@ function drawVolumes(focusN, popN) {
     else drawVolumes(n, pop);
     if (msg && !added) toast(msg);
   };
+  // la fila delle copertine segue quello che hai
+  $$('#cv-shelf [data-cv]').forEach(b => b.classList.toggle('on', owned.has(Number(b.dataset.cv))));
   const word = reading ? ['letto', 'letti'] : ['segnato', 'segnati'];
 
   $$('[data-vm]', panel).forEach(b => b.addEventListener('click', () => { volMode = b.dataset.vm; drawVolumes(); }));
@@ -931,7 +1162,7 @@ function drawVolumes(focusN, popN) {
     const before = medalOf(DB.series[id]);
     ensureInLib(cur);
     const s = DB.series[id];
-    s.totalOverride = Number.isFinite(v) && v > 0 ? (v === s.apiVolumes ? null : Math.min(v, 999)) : null;
+    s.totalOverride = Number.isFinite(v) && v > 0 ? (v === baseVolumes(s) ? null : Math.min(v, 999)) : null;
     touch(id); save(); drawDetail();
     const after = medalOf(s);
     if (after && (RANK[after] || 0) > (RANK[before] || 0)) announceMedal(s, after);
@@ -1827,6 +2058,7 @@ Promise.race([syncLoaded, new Promise(r => setTimeout(r, 6000))])
     if (entryId() == null) history.replaceState({ ...(history.state || {}), i: newEntryId() }, '');
     curEntry = entryId();
     warmFonts();
+    if (signedIn()) setTimeout(refreshItalian, 2500);
   });
 
 // Il titolo originale (giapponese, coreano, cinese) usa un carattere di sistema che il browser carica solo

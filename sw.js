@@ -1,5 +1,5 @@
 // Incrementa CACHE a ogni modifica dei file dell'app, altrimenti l'iPhone tiene la versione vecchia.
-const CACHE = 'cardinal-v32';
+const CACHE = 'cardinal-v36';
 const RUNTIME = 'cardinal-runtime';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
@@ -21,7 +21,8 @@ self.addEventListener('fetch', e => {
   // Supabase (dati e accesso) passa sempre dalla rete: mai dalla cache
   if (url.includes('.supabase.co')) return;
   // cdn.jsdelivr.net: la libreria di Supabase, così l'app si apre anche offline
-  const runtime = /s4\.anilist\.co|cdn\.jsdelivr\.net|fonts\.(googleapis|gstatic)\.com/.test(url);
+  // /api/mdcover: le copertine dei volumi da MangaDex (non cambiano mai)
+  const runtime = /\/api\/mdcover|s4\.anilist\.co|cdn\.jsdelivr\.net|fonts\.(googleapis|gstatic)\.com/.test(url);
   e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => {
     if (runtime && (res.ok || res.type === 'opaque')) {
       const copy = res.clone();
