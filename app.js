@@ -130,10 +130,55 @@ async function gql(query, variables) {
   } catch {
     throw new Error(navigator.onLine ? 'AniList non risponde. Riprova tra poco.' : 'Sei offline: la ricerca ha bisogno della rete. La libreria funziona lo stesso.');
   }
-  if (r.status === 429) throw new Error('Troppe richieste ad AniList. Aspetta un minuto e riprova.');
+  if (r.status === 429) {
+    // AniList concede 30 richieste al minuto: dice lui quando si può riprovare
+    const reset = Number(r.headers.get('X-RateLimit-Reset')) * 1000;
+    const secs = reset > Date.now() ? Math.ceil((reset - Date.now()) / 1000) : 60;
+    throw new Error(`AniList riceve troppe richieste: riprova tra ${secs} ${secs === 1 ? 'secondo' : 'secondi'}.`);
+  }
   const j = await r.json().catch(() => null);
   if (!r.ok || !j || j.errors) throw new Error(j?.errors?.[0]?.message ? `AniList: ${j.errors[0].message}` : `AniList ha risposto con errore ${r.status}.`);
   return j.data;
+}
+
+/* Cache delle risposte di AniList (dati pubblici, uguali per tutti gli account).
+   Le schede valgono 3 giorni e le ricerche 1: entro quel tempo niente rete, così la navigazione è istantanea,
+   si resta sotto il limite di 30 richieste al minuto e le serie già viste si aprono anche offline.
+   Scaduti, i dati si mostrano lo stesso subito e si aggiornano in silenzio. */
+const ANI_KEY = 'cardinal-anilist';
+const DAY = 864e5;
+const ANI_TTL = { detail: 3 * DAY, search: DAY };
+const ANI_MAX = { detail: 150, search: 60 };
+const aniStore = (() => { const d = readJSON(ANI_KEY); return { detail: d?.detail || {}, search: d?.search || {} }; })();
+const aniKey = (kind, key) => (kind === 'search' ? String(key).trim().toLowerCase() : String(key));
+const aniGet = (kind, key) => aniStore[kind][aniKey(kind, key)] || null;
+const aniFresh = hit => hit && Date.now() - hit.at < ANI_TTL[hit.kind];
+function aniPut(kind, key, data) {
+  const box = aniStore[kind];
+  box[aniKey(kind, key)] = { at: Date.now(), kind, data };
+  const keys = Object.keys(box);
+  if (keys.length > ANI_MAX[kind]) keys.sort((a, b) => box[a].at - box[b].at).slice(0, keys.length - ANI_MAX[kind]).forEach(k => delete box[k]);
+  for (let i = 0; i < 3; i++) {
+    try { localStorage.setItem(ANI_KEY, JSON.stringify(aniStore)); return; }
+    catch { // spazio pieno: via la metà più vecchia (la libreria ha la precedenza)
+      for (const b of Object.values(aniStore)) Object.keys(b).sort((x, y) => b[x].at - b[y].at).slice(0, Math.ceil(Object.keys(b).length / 2)).forEach(k => delete b[k]);
+    }
+  }
+}
+const inflight = new Map();
+// { data, cached } dalla cache se fresca, altrimenti dalla rete (una sola richiesta per volta per la stessa cosa);
+// se la rete fallisce ma c'è una copia vecchia, si usa quella.
+function aniQuery(kind, key, query, vars) {
+  const hit = aniGet(kind, key);
+  if (aniFresh(hit)) return Promise.resolve({ data: hit.data, cached: true });
+  const k = `${kind}:${aniKey(kind, key)}`;
+  if (inflight.has(k)) return inflight.get(k);
+  const p = gql(query, vars)
+    .then(data => { aniPut(kind, key, data); return { data, cached: false }; },
+          e => { if (hit) return { data: hit.data, cached: true, stale: true }; throw e; })
+    .finally(() => inflight.delete(k));
+  inflight.set(k, p);
+  return p;
 }
 
 function fromMedia(m) {
@@ -257,6 +302,8 @@ function route() {
   if (signedIn() && a === 'accesso') { history.replaceState(null, '', '#/profilo'); a = 'profilo'; }
   $$('.nav a').forEach(l => l.toggleAttribute('aria-current', l.dataset.nav === (a === 'manga' ? '' : a)));
   $$('.nav a').forEach(l => l.hasAttribute('aria-current') && l.setAttribute('aria-current', 'page'));
+  document.body.classList.toggle('auth-page', a === 'accesso'); // prima di misurare: sulla pagina di accesso il menu è nascosto
+  moveNavMark(); // prima di costruire la pagina: misurare il menu dopo costringerebbe a impaginare tutta la pagina nuova
   if (['cerca', 'manga', 'sistema', 'accesso', 'profilo'].includes(a)) libUI.filter = ''; // il filtro per titolo non si ricorda mai
   if (a === 'cerca') renderSearch();
   else if (a === 'manga' && b) renderDetail(Number(b));
@@ -267,6 +314,52 @@ function route() {
   document.body.classList.toggle('auth-page', a === 'accesso');
   navCount++;
 }
+
+// Indicatore del menu: una sola pastiglia che scorre da una voce all'altra
+function moveNavMark() {
+  const nav = $('.nav'); if (!nav) return;
+  let mark = $('.nav-mark', nav);
+  if (!mark) { mark = document.createElement('span'); mark.className = 'nav-mark'; mark.setAttribute('aria-hidden', 'true'); nav.prepend(mark); }
+  const cur = $('.nav a[aria-current]');
+  if (!cur || !cur.offsetWidth) { mark.classList.remove('on'); return; }
+  const first = !mark.classList.contains('on') && !mark.dataset.placed;
+  if (first) mark.style.transition = 'none';
+  mark.style.setProperty('--x', `${cur.offsetLeft}px`);
+  mark.style.setProperty('--w', `${cur.offsetWidth}px`);
+  mark.classList.add('on'); mark.dataset.placed = '1';
+  if (first) { mark.offsetWidth; mark.style.transition = ''; }
+}
+addEventListener('resize', () => { const m = $('.nav-mark'); if (m) { m.style.transition = 'none'; moveNavMark(); m.offsetWidth; m.style.transition = ''; } });
+
+/* ---------------- Cambio pagina: dissolvenza e "libro che vola" ----------------
+   Con la View Transitions API la copertina (o il dorso) che tocchi sullo scaffale o tra i risultati
+   si sposta e si ingrandisce fino a diventare la copertina della scheda; tornando indietro rifà il percorso. */
+let bookId = null;
+const bookIn = (root, id) => root.querySelector(`.detail .holo img`) && detail?.id === Number(id) ? root.querySelector('.detail .holo img')
+  : root.querySelector(`a[href="#/manga/${id}"] .face img, a[href="#/manga/${id}"] .cv img`) || root.querySelector(`a[href="#/manga/${id}"] .spine:not(.ghost)`);
+const nameBook = el => { if (el) el.style.viewTransitionName = 'book'; return el; };
+const clearBook = () => { $$('[style*="view-transition-name"]').forEach(el => (el.style.viewTransitionName = '')); bookId = null; };
+document.addEventListener('click', e => {
+  const a = e.target.closest('a.run, a.card');
+  if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  clearBook();
+  bookId = a.getAttribute('href').split('/').pop();
+  nameBook(a.querySelector('.face img, .cv img') || a.querySelector('.spine:not(.ghost)'));
+});
+function pageChange(run) {
+  if (!MOTION || !document.startViewTransition || document.hidden) { run(); clearBook(); return; }
+  // tornando dalla scheda, il libro parte dalla copertina grande
+  if (!bookId && detail?.id && $('.detail .holo img')) { bookId = String(detail.id); nameBook($('.detail .holo img')); }
+  const vt = document.startViewTransition(() => {
+    $$('[style*="view-transition-name"]').forEach(el => (el.style.viewTransitionName = ''));
+    run();
+    if (bookId) nameBook(bookIn(view, bookId));
+  });
+  pageAnim = vt.finished.catch(() => {}).finally(() => { clearBook(); pageAnim = null; });
+}
+let pageAnim = null;
+// lavori che ridisegnano la pagina (dati arrivati dalla rete…) aspettano la fine del cambio pagina
+const afterPageChange = () => pageAnim || Promise.resolve();
 const go = h => (location.hash === h ? route() : (location.hash = h));
 
 /* ---------------- Box che cambiano dimensione: altezza animata e dissolvenza ----------------
@@ -299,7 +392,28 @@ function watchBoxes(root) {
   $$(MORPH_SEL, root).forEach(el => morphRO.observe(el));
 }
 new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(watchBoxes))).observe(view, { childList: true, subtree: true });
-addEventListener('hashchange', () => { if (!started) return; route(); if (!location.hash.startsWith('#/cerca')) scrollTo(0, 0); view.focus({ preventScroll: true }); });
+/* Posizione di scorrimento: ogni voce della cronologia ha un numero (history.state.i) e la sua posizione salvata.
+   Tornando indietro (o avanti) si ritrova il punto di prima; una pagina aperta da un link parte dall'alto. */
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+const scrollMem = new Map();
+const newEntryId = () => Date.now() + Math.random();
+const entryId = () => history.state?.i ?? null;
+let curEntry = entryId();
+addEventListener('scroll', () => { if (curEntry != null) scrollMem.set(curEntry, scrollY); }, { passive: true });
+addEventListener('hashchange', () => {
+  if (!started) return;
+  if (curEntry != null) scrollMem.set(curEntry, scrollY);
+  let id = entryId();
+  const back = id != null && scrollMem.has(id);
+  if (id == null) { id = newEntryId(); history.replaceState({ ...(history.state || {}), i: id }, ''); }
+  curEntry = id;
+  pageChange(() => {
+    route();
+    if (back) scrollTo(0, scrollMem.get(id));
+    else if (!location.hash.startsWith('#/cerca')) scrollTo(0, 0);
+    view.focus({ preventScroll: true });
+  });
+});
 
 /* ============================================================
    LIBRERIA
@@ -461,7 +575,7 @@ function drawShelves() {
   }).join('');
   if (!shelvesEntered && MOTION) {
     box.classList.add('enter');
-    setTimeout(() => box.classList.remove('enter'), 600 + list.length * 70 + 600);
+    setTimeout(() => box.classList.remove('enter'), 1500 + Math.min(list.length, 12) * 60);
   }
   shelvesEntered = true;
 }
@@ -487,7 +601,8 @@ function renderSearch() {
   input.addEventListener('input', () => {
     searchState.q = input.value;
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(runSearch, 450);
+    // ricerca già fatta di recente: subito, senza aspettare che finisci di scrivere
+    searchTimer = setTimeout(runSearch, aniFresh(aniGet('search', input.value)) ? 0 : 450);
   });
   $('#search-form').addEventListener('submit', e => { e.preventDefault(); clearTimeout(searchTimer); runSearch(); input.blur(); });
   drawResults();
@@ -498,10 +613,12 @@ async function runSearch() {
   const q = searchState.q.trim();
   if (q.length < 2) { searchState.results = null; searchState.error = null; drawResults(); return; }
   const seq = ++searchSeq;
-  searchState.loading = true; searchState.error = null; drawResults();
+  const known = aniFresh(aniGet('search', q));
+  if (!known) { searchState.loading = true; searchState.error = null; drawResults(); }
   try {
-    const d = await gql(Q_SEARCH, { q });
+    const { data: d } = await aniQuery('search', q, Q_SEARCH, { q });
     if (seq !== searchSeq) return;
+    searchState.error = null;
     searchState.results = d.Page.media.map(fromMedia);
   } catch (e) {
     if (seq !== searchSeq) return;
@@ -548,19 +665,26 @@ function drawResults() {
 let detail = null; // { id, s, loading, error, expanded }
 
 function renderDetail(id) {
-  const cached = DB.series[id] || searchState.results?.find(r => r.id === id) || null;
-  detail = { id, s: cached ? { ...cached } : null, loading: true, error: null, expanded: false };
+  const saved = aniGet('detail', id);
+  const base = DB.series[id] || searchState.results?.find(r => r.id === id) || null;
+  const known = saved ? { ...fromMedia(saved.data.Media), ...(base || {}) } : base;
+  const upToDate = aniFresh(saved);
+  if (upToDate && DB.series[id]) mergeInfo(fromMedia(saved.data.Media));
+  detail = { id, s: known ? { ...known } : null, loading: !upToDate, error: null, expanded: false };
   drawDetail();
-  gql(Q_DETAIL, { id }).then(d => {
+  if (upToDate) return; // scheda aggiornata da meno di 3 giorni: niente rete
+  // i dati di AniList arrivano spesso a metà del cambio pagina: si ridisegna a animazione finita
+  aniQuery('detail', id, Q_DETAIL, { id }).then(({ data: d }) => afterPageChange().then(() => {
     if (!detail || detail.id !== id) return;
     const fresh = fromMedia(d.Media);
     if (DB.series[id]) { mergeInfo(fresh); save(); }
     detail.s = { ...(detail.s || {}), ...fresh, owned: ownedOf(id), totalOverride: DB.series[id]?.totalOverride ?? null };
     detail.loading = false; drawDetail();
-  }).catch(e => {
+  }), e => afterPageChange().then(() => {
     if (!detail || detail.id !== id) return;
-    detail.loading = false; detail.error = e.message; drawDetail();
-  });
+    // con i dati già salvati (libreria o visita precedente) la scheda è completa: l'errore non serve mostrarlo
+    detail.loading = false; detail.error = detail.s?.description ? null : e.message; drawDetail();
+  }));
 }
 
 function backButton() {
@@ -1438,7 +1562,7 @@ function renderProfile() {
         <div><dt>Obiettivi</dt><dd class="mono">${unlocked}/${ACHIEVEMENTS.length}</dd></div>
       </dl>
 
-      <section aria-labelledby="achv-h">
+      <section class="prof-achv" aria-labelledby="achv-h">
         <div class="sec-head"><h2 class="h-sec" id="achv-h">Obiettivi</h2><p class="sub">${unlocked} di ${ACHIEVEMENTS.length} sbloccati</p></div>
         <ul class="achv-grid">
           ${ACHIEVEMENTS.map(x => {
@@ -1637,6 +1761,9 @@ Promise.race([syncLoaded, new Promise(r => setTimeout(r, 6000))])
     if (!location.hash) history.replaceState(null, '', '#/');
     route();
     drawAccountButton();
+    // anche la prima pagina ha il suo numero, così tornandoci si ritrova la posizione
+    if (entryId() == null) history.replaceState({ ...(history.state || {}), i: newEntryId() }, '');
+    curEntry = entryId();
   });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
