@@ -1,7 +1,8 @@
 // Incrementa CACHE a ogni modifica dei file dell'app, altrimenti l'iPhone tiene la versione vecchia.
-const CACHE = 'cardinal-v36';
+const CACHE = 'cardinal-v37';
 const RUNTIME = 'cardinal-runtime';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'privacy.html', 'fonts.css',
+  'fonts/chakra-petch-400-latin-ext.woff2', 'fonts/chakra-petch-400-latin.woff2', 'fonts/chakra-petch-400i-latin-ext.woff2', 'fonts/chakra-petch-400i-latin.woff2', 'fonts/chakra-petch-500-latin-ext.woff2', 'fonts/chakra-petch-500-latin.woff2', 'fonts/chakra-petch-600-latin-ext.woff2', 'fonts/chakra-petch-600-latin.woff2', 'fonts/jetbrains-mono-400-latin-ext.woff2', 'fonts/jetbrains-mono-400-latin.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -12,7 +13,7 @@ self.addEventListener('activate', e => {
   self.clients.claim();
 });
 
-// App: cache-first. Copertine AniList e Google Fonts: salvate al primo uso, così la libreria si vede anche offline.
+// App (caratteri compresi): cache-first. Copertine AniList: salvate al primo uso, così la libreria si vede anche offline.
 // Le chiamate GraphQL ad AniList sono POST e passano sempre dalla rete.
 self.addEventListener('fetch', e => {
   const req = e.request;
@@ -22,7 +23,7 @@ self.addEventListener('fetch', e => {
   if (url.includes('.supabase.co')) return;
   // cdn.jsdelivr.net: la libreria di Supabase, così l'app si apre anche offline
   // /api/mdcover: le copertine dei volumi da MangaDex (non cambiano mai)
-  const runtime = /\/api\/mdcover|s4\.anilist\.co|cdn\.jsdelivr\.net|fonts\.(googleapis|gstatic)\.com/.test(url);
+  const runtime = /\/api\/mdcover|s4\.anilist\.co|cdn\.jsdelivr\.net/.test(url);
   e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => {
     if (runtime && (res.ok || res.type === 'opaque')) {
       const copy = res.clone();

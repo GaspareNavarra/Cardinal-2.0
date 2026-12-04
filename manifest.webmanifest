@@ -1,7 +1,7 @@
 {
   "name": "Cardinal",
   "short_name": "Cardinal",
-  "description": "Il catalogo dei manga che hai in libreria, volume per volume.",
+  "description": "Segna i manga che hai in libreria, volume per volume, anche sparsi.",
   "lang": "it",
   "start_url": "./#/",
   "scope": "./",

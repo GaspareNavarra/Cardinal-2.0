@@ -52,3 +52,21 @@ create policy "tags: solo il proprio" on public.user_tags
   with check ((select auth.uid()) = user_id);
 
 grant select, insert, update, delete on public.user_tags to authenticated;
+
+-- Elimina account (dal profilo): cancella solo chi la chiama; le righe sopra spariscono con "on delete cascade".
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'non autenticato';
+  end if;
+  delete from auth.users where id = auth.uid();
+end;
+$$;
+
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;

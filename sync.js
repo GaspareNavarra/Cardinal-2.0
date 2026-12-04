@@ -150,6 +150,20 @@ export async function signOut() {
   if (error) setSession(null);
 }
 
+// Elimina l'account e tutto quello che è salvato online (funzione delete_my_account, supabase/003_delete_account.sql).
+export async function deleteAccount() {
+  clearTimeout(timer);
+  const { error } = await sb.rpc('delete_my_account');
+  if (error) {
+    const t = `${error.code || ''} ${error.message || ''}`;
+    if (/fetch|network/i.test(t)) throw new Error("Serve la connessione per eliminare l'account.");
+    if (/PGRST202|delete_my_account/i.test(t)) throw new Error('Eliminazione non ancora attiva sul server. Riprova più tardi.');
+    throw new Error(error.message || 'Eliminazione non riuscita.');
+  }
+  await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  setSession(null);
+}
+
 export function schedule() {
   if (!session) return;
   clearTimeout(timer);

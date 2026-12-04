@@ -16,8 +16,12 @@ Statica, senza build e senza npm. ES module vanilla.
 | `config.js` | URL e chiave publishable del progetto Supabase "Cardinal 2.0" (pubblica per design, protetta da RLS) |
 | `supabase/schema.sql` | Tutte le tabelle (`series`, `user_settings`, `user_tags`) con RLS. Si può rieseguire senza perdere dati |
 | `supabase/002_user_tags.sql` | Solo la tabella dei tag, per un progetto che ha già le altre |
-| `sw.js` | Service worker cache-first; salva in runtime copertine AniList e Google Fonts |
+| `sw.js` | Service worker cache-first (app e caratteri); salva in runtime copertine AniList e MangaDex |
 | `manifest.webmanifest`, `icon.svg`, `icon-180/192/512.png` | PWA. I PNG sono resi da `icon.svg` con Chrome headless |
+| `privacy.html` | Informativa privacy e condizioni d'uso (pagina statica, fuori dall'app: la chiede anche Google per l'accesso). Se cambi fornitori o dati raccolti, aggiornala insieme alla data |
+| `fonts.css`, `fonts/` | Chakra Petch e JetBrains Mono serviti da Cardinal (solo latin e latin-ext), niente Google Fonts: privacy e offline |
+| `og.png`, `brand/og.html` | Immagine di anteprima dei link (1200×630) e il suo sorgente: si rigenera fotografando `brand/og.html` con Chrome. `brand/` non va online (`.vercelignore`) |
+| `supabase/003_delete_account.sql` | Funzione `delete_my_account()` per "Elimina account" (anche in fondo a `schema.sql`) |
 
 ### ⚠️ Regola
 **A ogni modifica dei file dell'app, incrementa `CACHE` in `sw.js`** (`cardinal-v1` → `v2`…).
@@ -56,11 +60,13 @@ Statica, senza build e senza npm. ES module vanilla.
 - `onSyncState()` non deve ridisegnare l'accesso sopra le pagine di conferma e recupero (`#arr-go, #np-again, #forgot-form, #sent-back`).
 - **Offline** (`drawNet()`): pastiglia in testata con bordo tratteggiato, "Offline" + numero di modifiche in attesa (`pendingCount()`: tutto ciò che ha data dopo `DB.syncedAt`, l'inizio dell'ultimo salvataggio online riuscito). Non blocca la navigazione. Al ritorno della rete diventa "Salvo le modifiche", poi sparisce con l'avviso "Di nuovo online: modifiche salvate". Oltre all'evento `online` (non affidabile su iPhone) `sync.js` riprova ogni 30 s finché lo stato è offline o errore.
 - **Accesso = pagina dedicata `#/accesso`** (`renderAuth()`: `renderLogin()` o `renderAccount()`), senza testata né menu. L'utente non vuole una sezione "Sincronizzazione" in Sistema: in testata c'è il tasto **Accedi** (`#acct`), che dopo l'accesso diventa un cerchio con l'iniziale e un pallino di stato (salvataggio in corso, offline, errore). Nei testi si parla di "salvare online", non di "sincronizzare".
-- **Accesso obbligatorio** (scelta dell'utente): senza account non si vede nessun dato. `route()` rimanda a `#/accesso` qualsiasi indirizzo finché `signedIn()` è falso; niente "Continua senza account". Esci (`signOut({ scope: 'local' })`, solo questo dispositivo) porta subito alla pagina di accesso. All'avvio si aspetta Supabase (max 6 s) e la sequenza d'avvio parte solo se sei dentro, così prima dell'accesso non compare nessun numero della libreria.
+- **Benvenuto** (`#/benvenuto`, `renderWelcome()`): chi apre il sito senza account e non è mai entrato da quel dispositivo (`knownHere()`: `cardinal-known` o `cardinal-look` in localStorage) vede cosa fa Cardinal, con uno scaffale d'esempio (`DEMO`, ID negativi, stessi `spinesHTML`/`runStyle` della libreria, senza copertine). "Crea un account" porta a `#/accesso/nuovo` (modulo già in registrazione). Chi è già entrato da lì va dritto a `#/accesso`. Le pagine senza account sono `GUEST`. Senza sessione salvata (`cardinal-auth`) l'avvio non aspetta Supabase, così il benvenuto compare subito; l'errore "Non riesco a raggiungere il servizio" vale solo se il modulo non si è caricato (`syncFailed`). Sotto il riquadro di accesso: "Cos'è Cardinal" e "Privacy e condizioni" (`gateFoot()`); sotto Google la nota sulle condizioni.
+- **Elimina account** (profilo): conferma scrivendo "elimina", poi `Sync.deleteAccount()` → rpc `delete_my_account` (cancella la riga in `auth.users`, il resto va via con `on delete cascade`), uscita e via la copia locale. Senza la funzione su Supabase dice "Eliminazione non ancora attiva sul server".
+- **Accesso obbligatorio** (scelta dell'utente): senza account non si vede nessun dato. `route()` rimanda al benvenuto o a `#/accesso` qualsiasi indirizzo finché `signedIn()` è falso; niente "Continua senza account". Esci (`signOut({ scope: 'local' })`, solo questo dispositivo) porta subito alla pagina di accesso. All'avvio si aspetta Supabase (max 6 s) e la sequenza d'avvio parte solo se sei dentro, così prima dell'accesso non compare nessun numero della libreria.
 
 ## Design
 - Palette: fondo indaco `#0A0B1A`, testo ghiaccio `#E7E5F7`, accento regolabile (default viola `#9D8CFF`; preset Cardinal, Sistema, Allarme, Fosforo, Ambra, Ghiaccio + colore libero). `--on-accent` calcolato dalla luminanza.
-- Font: **Chakra Petch** (interfaccia), **JetBrains Mono** solo per elementi da terminale (prompt, numeri dei volumi, contatori).
+- Font: **Chakra Petch** (interfaccia), **JetBrains Mono** solo per elementi da terminale (prompt, numeri dei volumi, contatori). File locali in `fonts/` (vedi `fonts.css`).
 - **Elemento memorabile: lo scaffale.** Ogni serie è una fila di dorsi sulla mensola, colorati con `coverImage.color` di AniList, con un pezzo di copertina in cima. I volumi mancanti sono dorsi "fantasma" tratteggiati. Le mensole sono un `repeating-linear-gradient` sul contenitore `.shelves` (righe di altezza fissa `--bay + --plank + --gap-row`). Non sostituirlo con una griglia di card.
 - **Riconoscibilità a colpo d'occhio** (richiesta dell'utente: capire la serie senza leggere):
   - *Copertina in vetrina* (`faceOut`): la copertina di AniList sta di fronte all'inizio di ogni fila, ruotata di 26° con `rotateY`; al passaggio si gira verso chi guarda.
@@ -89,7 +95,6 @@ Statica, senza build e senza npm. ES module vanilla.
 
 ## Idee non ancora fatte
 - Wishlist dei volumi da comprare / prezzi.
-- Font in locale per l'offline completo.
 
 ## Mail (SMTP)
 - Supabase manda le mail tramite **Brevo** (SMTP `smtp-relay.brevo.com:587`, mittente "Cardinal" con la Gmail dedicata al servizio; la chiave sta solo su Supabase). Su Brevo il blocco degli IP sconosciuti va tenuto **spento** (altrimenti `525 5.7.1 Unauthorized IP address`: gli IP di Supabase cambiano).

@@ -62,6 +62,7 @@ function switchUser(uid) {
   if (uid === UID) return;
   UID = uid;
   if (uid) {
+    try { localStorage.setItem('cardinal-known', '1'); } catch {}
     let d = normalize(readJSON(keyFor(uid)));
     if (!d) {
       d = normalize(readJSON(KEY)) || blankDB();
@@ -415,6 +416,7 @@ function applySettings() {
 const ICON = {
   back: '<svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  device: '<svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="13" height="10" rx="1.2"/><path d="M6 18h6M9 14v4"/><rect x="16.5" y="8" width="5" height="11" rx="1"/><path d="M18.5 17h1"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   dir: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4.5 7.5 8 4l3.5 3.5"/><path d="M14 7h6M14 12h4.5M14 17h3"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
@@ -459,27 +461,34 @@ function restoreLibrary() {
 }
 
 /* ---------------- Router ---------------- */
+// pagine che si vedono senza account
+const GUEST = ['accesso', 'benvenuto'];
+// questo dispositivo ha già avuto un account: niente benvenuto, si va all'accesso
+const knownHere = () => { try { return !!(localStorage.getItem('cardinal-known') || localStorage.getItem(LOOK_KEY)); } catch { return false; } };
 let navCount = 0;
 function route() {
   let [, a = '', b] = (location.hash.slice(1) || '/').split('/');
-  if (!signedIn() && a !== 'accesso') { history.replaceState(null, '', '#/accesso'); a = 'accesso'; }
+  // senza account: chi arriva per la prima volta vede il benvenuto, chi è già entrato da qui va dritto all'accesso
+  if (!signedIn() && !GUEST.includes(a)) { a = knownHere() ? 'accesso' : 'benvenuto'; b = undefined; history.replaceState(history.state, '', `#/${a}`); }
   if (signedIn() && a === 'accesso') { history.replaceState(null, '', '#/profilo'); a = 'profilo'; }
-  const next = a === 'manga' && b ? 'manga' : ['cerca', 'sistema', 'accesso', 'profilo'].includes(a) ? a : 'lib';
+  if (signedIn() && a === 'benvenuto') { history.replaceState(null, '', '#/'); a = ''; }
+  const next = a === 'manga' && b ? 'manga' : ['cerca', 'sistema', 'accesso', 'profilo', 'benvenuto'].includes(a) ? a : 'lib';
   if (page === 'lib' && next === 'manga' && !libUI.filter && $('#shelves .run', view)) keepLibrary();
   else if (next !== 'lib' && next !== 'manga') dropKept();
   page = next;
   $$('.nav a').forEach(l => l.toggleAttribute('aria-current', l.dataset.nav === (a === 'manga' ? '' : a)));
   $$('.nav a').forEach(l => l.hasAttribute('aria-current') && l.setAttribute('aria-current', 'page'));
-  document.body.classList.toggle('auth-page', a === 'accesso'); // prima di misurare: sulla pagina di accesso il menu è nascosto
+  document.body.classList.toggle('auth-page', GUEST.includes(a)); // prima di misurare: sulla pagina di accesso il menu è nascosto
   moveNavMark(); // prima di costruire la pagina: misurare il menu dopo costringerebbe a impaginare tutta la pagina nuova
-  if (['cerca', 'manga', 'sistema', 'accesso', 'profilo'].includes(a)) libUI.filter = ''; // il filtro per titolo non si ricorda mai
+  if (next !== 'lib') libUI.filter = ''; // il filtro per titolo non si ricorda mai
   if (a === 'cerca') renderSearch();
   else if (a === 'manga' && b) renderDetail(Number(b));
   else if (a === 'sistema') renderSettings();
   else if (a === 'accesso') renderAuth();
+  else if (a === 'benvenuto') renderWelcome();
   else if (a === 'profilo') renderProfile();
   else renderLibrary();
-  document.body.classList.toggle('auth-page', a === 'accesso');
+  document.body.classList.toggle('auth-page', GUEST.includes(a));
   navCount++;
 }
 
@@ -1386,7 +1395,69 @@ function loginFrame(log, inner) {
       <pre class="boot-log mono gate-log" aria-hidden="true">${log}</pre>
       ${inner}
     </div>
+    ${gateFoot()}
   </section>`;
+}
+const gateFoot = () => `<p class="gate-foot"><a href="#/benvenuto">Cos'è Cardinal</a><a href="privacy.html">Privacy e condizioni</a></p>`;
+
+/* ---------------- Benvenuto (#/benvenuto) ----------------
+   La prima pagina di chi apre il link senza account: cosa fa Cardinal, con uno scaffale d'esempio
+   disegnato con gli stessi dorsi della libreria. Non ha bisogno di Supabase: si vede subito. */
+const DEMO = [
+  { id: -1, titleRomaji: 'Chainsaw Man', apiVolumes: 11, owned: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], read: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], color: '#E4572E' },
+  { id: -2, titleRomaji: 'Vinland Saga', apiVolumes: 14, owned: [1, 2, 3, 5, 8, 9, 12], read: [1, 2, 3], color: '#6FA3C9' },
+  { id: -3, titleRomaji: 'Frieren', apiVolumes: 13, owned: [1, 2, 3, 4, 5, 6], read: [1, 2, 3, 4], color: '#8FD3B6' },
+];
+function renderWelcome() {
+  const runs = DEMO.map((s, k) => {
+    const t = totalOf(s), m = medalOf(s);
+    return `<div class="run" style="${runStyle(s, k)}">
+      <span class="spines">${spinesHTML({ ...s, cover: null })}</span>
+      <span class="tag"><span class="tag-t">${esc(titleOf(s))}</span>${m ? medalHTML(m, 'mini') : ''}<span class="tag-n mono">${s.owned.length}/${t}</span></span>
+    </div>`;
+  }).join('');
+  const ghosts = [1, 2, 3, 4].map(i => `<span class="spine${i === 3 ? ' ghost' : ''}" style="--c:var(--accent);--h:${30 + i * 4}px;--w:9px"></span>`).join('');
+  view.innerHTML = `
+    <section class="welcome">
+      <header class="wl-top">
+        <a class="gate-brand" href="#/benvenuto">${$('.brand-mark').outerHTML}<span class="brand-word">Cardinal</span></a>
+        <a class="btn wl-in" href="#/accesso">Accedi</a>
+      </header>
+      <div class="wl-hero">
+        <div class="wl-copy">
+          <pre class="boot-log mono gate-log" aria-hidden="true"><span>system call</span>\n<span class="hi cur">apri la biblioteca</span></pre>
+          <h1 class="wl-title">I tuoi manga, volume per volume.</h1>
+          <p class="wl-lead">Segna i volumi che hai davvero, anche sparsi: l'1, il 2, l'8 e il 12. Cardinal li mette in fila sugli scaffali e ti fa vedere a colpo d'occhio cosa manca.</p>
+          <div class="row wl-cta">
+            <a class="btn primary" href="#/accesso/nuovo">Crea un account</a>
+            <a class="btn" href="#/accesso">Ho già un account</a>
+          </div>
+        </div>
+        <div class="wl-demo glass" role="img" aria-label="Esempio di libreria: Chainsaw Man completo con la medaglia di platino, Vinland Saga con sette volumi su quattordici, Frieren con sei volumi su tredici">
+          <div class="shelves wl-shelves">${runs}</div>
+        </div>
+      </div>
+      <ul class="wl-feats">
+        <li class="glass"><span class="wl-ico wl-ghosts" aria-hidden="true">${ghosts}</span>
+          <h2>Anche i volumi sparsi</h2><p>Tocchi i numeri che hai. Quelli che mancano restano dorsi vuoti sulla mensola, così sai cosa cercare in fumetteria.</p></li>
+        <li class="glass"><span class="wl-ico mono" aria-hidden="true">IT</span>
+          <h2>Pensato per l'edizione italiana</h2><p>Conta i volumi usciti in Italia e mostra la copertina di ogni volume, con le variant quando ci sono.</p></li>
+        <li class="glass"><span class="wl-ico wl-medals" aria-hidden="true">${medalHTML('au')}${medalHTML('pt')}</span>
+          <h2>Oro e platino</h2><p>La medaglia d'oro quando hai tutta la serie, il platino quando l'hai anche letta tutta. E ${ACHIEVEMENTS.length} obiettivi da sbloccare.</p></li>
+        <li class="glass"><span class="wl-ico" aria-hidden="true">${ICON.device}</span>
+          <h2>Sul telefono e sul computer</h2><p>Si installa sulla schermata Home come un'app e funziona anche offline. Su ogni dispositivo ritrovi la stessa libreria.</p></li>
+      </ul>
+      <div class="wl-end">
+        <p>Gratis e senza pubblicità. Ti serve solo un'email o un account Google.</p>
+        <a class="btn primary" href="#/accesso/nuovo">Crea un account</a>
+      </div>
+      <footer class="wl-foot">
+        <p>Dati delle serie da AniList, Wikipedia e MangaDex. Cardinal non è collegato a nessun editore.</p>
+        <a href="privacy.html">Privacy e condizioni</a>
+      </footer>
+    </section>`;
+  const box = $('.wl-shelves', view);
+  if (MOTION) { box.classList.add('enter'); setTimeout(() => box.classList.remove('enter'), 1700); }
 }
 
 function renderAuth() {
@@ -1394,8 +1465,8 @@ function renderAuth() {
     const err = Sync?.state.error;
     view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi ${err ? '' : 'cur'}">identificazione</span>`, `
       <h1 class="gate-title" id="login-title">Accedi</h1>
-      <p class="gate-lead">${err ? esc(err) : Sync && !Sync.configured ? 'Manca il collegamento a Supabase in config.js.' : !Sync && started ? 'Non riesco a raggiungere il servizio degli account. Controlla la connessione e riprova.' : 'Collego il servizio degli account…'}</p>
-      ${err || (!Sync && started) ? '<div class="row"><button class="btn primary" type="button" onclick="location.reload()">Riprova</button></div>' : ''}`);
+      <p class="gate-lead">${err ? esc(err) : Sync && !Sync.configured ? 'Manca il collegamento a Supabase in config.js.' : !Sync && syncFailed ? 'Non riesco a raggiungere il servizio degli account. Controlla la connessione e riprova.' : 'Collego il servizio degli account…'}</p>
+      ${err || (!Sync && syncFailed) ? '<div class="row"><button class="btn primary" type="button" onclick="location.reload()">Riprova</button></div>' : ''}`);
     return;
   }
   if (signedIn()) { go('#/profilo'); return; }
@@ -1404,7 +1475,7 @@ function renderAuth() {
 
 function renderLogin() {
   if ($('#login-form')) return; // non cancellare quello che si sta scrivendo
-  let mode = 'in';
+  let mode = location.hash.startsWith('#/accesso/nuovo') ? 'up' : 'in'; // dal benvenuto, Crea un account
   view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi cur">identificazione</span>`, `
     <h1 class="gate-title" id="login-title">Accedi</h1>
     <p class="gate-lead">Entra per vedere la tua libreria virtuale.</p>
@@ -1423,6 +1494,7 @@ function renderLogin() {
     </form>
     <p class="gate-or" aria-hidden="true"><span>oppure</span></p>
     <button class="btn gate-google" type="button" id="login-google">${ICON.google}<span>Continua con Google</span></button>
+    <p class="gate-terms">Creando un account, anche con Google, accetti le <a href="privacy.html#condizioni">condizioni d'uso</a> e l'<a href="privacy.html">informativa sulla privacy</a>.</p>
 `);
 
   const setMode = m => {
@@ -1442,6 +1514,7 @@ function renderLogin() {
     const msg = $('#login-msg'); msg.textContent = ''; msg.classList.remove('err');
   };
   $$('[data-gmode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.gmode)));
+  if (mode === 'up') setMode('up');
   $('#login-forgot').addEventListener('click', () => renderForgot($('#login-email').value.trim()));
   // con Google accedere e creare l'account sono la stessa cosa: se l'account non c'è, Supabase lo crea
   $('#login-google').addEventListener('click', async () => {
@@ -1893,9 +1966,41 @@ function renderProfile() {
           <p class="status mono" id="g-msg" role="status"></p>
           <p class="hint">${hasGoogle ? 'Puoi entrare con Google o con la tua email: è sempre la stessa libreria.' : 'Collegando Google potrai entrare con un tocco, ritrovando questa libreria.'}</p>
         </div>
+        <div class="methods acct-del">
+          <h3 class="h-sub">Elimina account</h3>
+          <p class="hint">Cancella l'account e la libreria salvata online, su tutti i dispositivi. Se vuoi tenere i dati, prima scarica un backup da <a href="#/sistema">Sistema</a>.</p>
+          <div class="row"><button class="btn danger" type="button" id="del-ask">Elimina account</button></div>
+          <div class="del-confirm" id="del-confirm" hidden>
+            <p><b>Non si può annullare.</b> Spariscono serie, volumi, profilo e obiettivi.</p>
+            <label>Scrivi <span class="mono">elimina</span> per confermare<input class="field" id="del-word" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <div class="row">
+              <button class="btn danger del-go" type="button" id="del-go" disabled>Elimina per sempre</button>
+              <button class="btn ghost" type="button" id="del-no">Annulla</button>
+            </div>
+            <p class="status mono" id="del-msg" role="status"></p>
+          </div>
+        </div>
+        <p class="hint acct-legal"><a href="privacy.html">Privacy e condizioni d'uso</a></p>
       </section>
     </section>`;
 
+  const delBox = $('#del-confirm');
+  $('#del-ask').addEventListener('click', () => { delBox.hidden = false; $('#del-ask').hidden = true; $('#del-word').focus(); });
+  $('#del-no').addEventListener('click', () => { delBox.hidden = true; $('#del-ask').hidden = false; $('#del-word').value = ''; $('#del-go').disabled = true; });
+  $('#del-word').addEventListener('input', e => { $('#del-go').disabled = e.target.value.trim().toLowerCase() !== 'elimina'; });
+  $('#del-go').addEventListener('click', async () => {
+    const msg = $('#del-msg'), uid = UID;
+    $$('#del-confirm button').forEach(b => (b.disabled = true));
+    msg.classList.remove('err'); msg.innerHTML = '<span class="cur">elimino l\'account</span>';
+    try {
+      await Sync.deleteAccount();
+      try { localStorage.removeItem(keyFor(uid)); } catch {}
+      toast('Account eliminato. Grazie di aver usato Cardinal');
+    } catch (err) {
+      msg.classList.add('err'); msg.textContent = err.message;
+      $('#del-no').disabled = false; $('#del-go').disabled = false;
+    }
+  });
   $('#sync-now').addEventListener('click', () => Sync.syncNow());
   $('#sign-out').addEventListener('click', async () => { await Sync.signOut(); toast('Sei uscito dall\'account'); });
   const gAct = async (btn, fn) => {
@@ -2020,7 +2125,7 @@ function googleArrival(a) {
   to('#/'); toast('Benvenuto in Cardinal');
 }
 
-let started = false;
+let started = false, syncFailed = false;
 applySettings();
 
 const syncLoaded = import('./sync.js').then(async m => {
@@ -2032,10 +2137,13 @@ const syncLoaded = import('./sync.js').then(async m => {
     setSettings: (data, ts) => { DB.settings = { ...DEFAULTS, ...data }; DB.settingsAt = ts; },
     onRemoteChange,
   });
-}).catch(() => {});
+  if (started && !signedIn() && location.hash.startsWith('#/accesso')) renderAuth(); // la pagina di accesso era già aperta ad aspettare
+}).catch(() => { syncFailed = true; if (started && location.hash.startsWith('#/accesso')) renderAuth(); });
 
 // Si parte solo dopo aver capito se c'è un account: senza, l'unica pagina è quella di accesso.
-Promise.race([syncLoaded, new Promise(r => setTimeout(r, 6000))])
+// Senza una sessione salvata (chi apre il link per la prima volta) non c'è niente da aspettare: il benvenuto si vede subito.
+const noSession = (() => { try { return !ARRIVAL && !localStorage.getItem('cardinal-auth'); } catch { return false; } })();
+Promise.race([syncLoaded, new Promise(r => setTimeout(r, noSession ? 0 : 6000))])
   .then(() => (signedIn() && (!ARRIVAL || (ARRIVAL.kind === 'google' && !ARRIVAL.error)) ? bootSequence() : null))
   .then(() => {
     started = true;
