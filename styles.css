@@ -1050,12 +1050,16 @@ main:focus, main:focus-visible { outline: none; }
 .nav-mark {
   position: absolute; z-index: -1; top: 4px; bottom: 4px; left: 0;
   width: var(--w, 0); transform: translateX(var(--x, 0));
-  border-radius: 999px; background: var(--accent); box-shadow: 0 0 22px var(--glow);
+  border-radius: 999px; background: var(--accent); box-shadow: 0 0 18px var(--glow);
+  /* anello staccato dalla pastiglia (idea dell'utente, nata dal contorno di focus): il vuoto è trasparente */
+  outline: 2px solid var(--accent); outline-offset: 3px;
   opacity: 0; transition: transform .42s cubic-bezier(.3, 1.3, .5, 1), width .42s cubic-bezier(.3, 1.3, .5, 1), opacity .2s;
 }
 .nav-mark.on { opacity: 1; }
 /* se la pastiglia non è pronta, la voce attiva ha il suo sfondo come prima */
-.nav:not(:has(.nav-mark.on)) a[aria-current="page"] { background: var(--accent); box-shadow: 0 0 22px var(--glow); }
+.nav:not(:has(.nav-mark.on)) a[aria-current="page"] { background: var(--accent); box-shadow: 0 0 18px var(--glow); outline: 2px solid var(--accent); outline-offset: 3px; }
+/* il focus da tastiera sulla voce attiva coincide già con l'anello */
+.nav a[aria-current="page"]:focus-visible { outline: none; }
 .nav-mark { will-change: transform, width; }
 
 /* cambio pagina: la pagina nuova si "carica" dall'alto come una schermata del sistema */
