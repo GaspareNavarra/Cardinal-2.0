@@ -48,7 +48,8 @@
 
 * { box-sizing: border-box; }
 /* niente rimbalzo della pagina: sul telefono, scorrendo veloce fino in cima, la testata veniva trascinata giù e poi tornava */
-html { -webkit-text-size-adjust: 100%; scrollbar-width: none; overscroll-behavior-y: none; background: var(--void); }
+html { -webkit-text-size-adjust: 100%; scrollbar-width: none; overscroll-behavior-y: none; }
+/* niente background su html: il fondo di body deve passare alla pagina, altrimenti copre lo sfondo (.backdrop, z-index -1) */
 html::-webkit-scrollbar { display: none; }
 
 body {
