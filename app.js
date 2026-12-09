@@ -1143,7 +1143,7 @@ function drawScanCard() {
   scanStatus(p ? `${SCAN_FROM[c.from]}: controlla e conferma.` : c.info ? 'Ho trovato il volume ma non so di quale serie è: sceglila qui sotto.' : 'Non conosco questo codice: scegli tu serie e volume.', false);
   box.innerHTML = `
     <div class="scan-card glass">
-      <div class="sc-cv">${p?.thumb ? `<img src="${esc(p.thumb)}" alt="">` : ''}</div>
+      <div class="sc-cv" id="sc-cv"></div>
       <div class="sc-body">
         <p class="sc-isbn mono">ISBN ${esc(c.isbn)}${c.info?.publisher ? `, ${esc(c.info.publisher)}` : ''}</p>
         <h3 class="sc-t">${p ? esc(titleOf(p)) : 'Serie da scegliere'}</h3>
@@ -1172,11 +1172,13 @@ function drawScanCard() {
       </div>
     </div>`;
 
+  scanCover(c);
   const n = $('#sc-n', box);
   // mentre scrivi il numero cambia solo il pulsante (ridisegnare farebbe perdere il tocco su "Segna")
   n.addEventListener('input', () => {
     const v = parseInt(n.value, 10); c.vol = v > 0 && v < 1000 ? v : null;
     const ok = $('#sc-ok', box), have = !!(c.vol && DB.series[p?.id]?.owned?.includes(c.vol));
+    scanCover(c);
     ok.disabled = !(p && c.vol);
     ok.innerHTML = `${ICON.check}${have ? 'Va bene così' : c.vol ? `Segna il volume ${c.vol}` : 'Segna il volume'}`;
     $('.sc-state', box).textContent = !p ? '' : !c.vol ? 'Scrivi il numero del volume.' : have ? `Il volume ${c.vol} è già nella tua libreria.` : DB.series[p.id] ? 'Lo segno tra i tuoi volumi di questa serie.' : 'La serie non è ancora nella tua libreria: la aggiungo.';
@@ -1212,6 +1214,22 @@ function drawScanCard() {
     };
     find.addEventListener('submit', e => { e.preventDefault(); run(); });
     if (c.q && !p) run();
+  }
+}
+
+// Nella scheda trovata la copertina è quella del volume scelto (MangaDex), e cambia col numero;
+// se MangaDex non ce l'ha resta la copertina della serie. Le copertine della serie si chiedono una volta sola.
+function scanCover(c) {
+  const box = scan?.cur === c && $('#sc-cv', scan.ov); if (!box) return;
+  const p = c.pick;
+  const src = (p && c.vol && mdCover(p.id, c.vol)) || p?.thumb || null;
+  const img = box.querySelector('img');
+  if (!src) { box.innerHTML = ''; return; }
+  if (img) { if (img.getAttribute('src') !== src) img.src = src; }
+  else box.innerHTML = `<img src="${esc(src)}" alt="">`;
+  box.querySelector('img').alt = c.vol && mdCover(p.id, c.vol) ? `Copertina del volume ${c.vol}` : '';
+  if (p && !mdFresh(p.id) && (p.titleRomaji || p.titleEnglish)) {
+    mdFetch(p).then(() => { if (scan?.cur === c && c.pick === p) scanCover(c); }, () => {});
   }
 }
 
