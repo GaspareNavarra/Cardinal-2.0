@@ -1088,6 +1088,8 @@ function drawVolumes(focusN, popN) {
     const cv = mdCover(id, i);
     tiles += `<button type="button" class="vt${on ? ' on' : ''}${rd ? ' read' : ''}${cv ? ' cv' : ''}${popN === i ? ' pop' : ''}"${cv ? ` style="--vc:url('${cv}')"` : ''} data-n="${i}" aria-pressed="${set.has(i)}" aria-label="Volume ${i}: ${on ? 'lo hai' : 'non lo hai'}${rd ? ', letto' : ''}">${i}</button>`;
   }
+  // "−" toglie l'ultimo posto, solo se è vuoto (né posseduto né letto): per chi ne ha aggiunto uno di troppo
+  if (!reading && (slots > 1 || (slots && base == null)) && !owned.has(slots) && !read.has(slots)) tiles += `<button type="button" class="vt add" id="vol-less" aria-label="Togli il volume ${slots} dalla serie" title="Togli il volume ${slots}">−</button>`;
   if (!reading) tiles += `<button type="button" class="vt add" id="vol-more" aria-label="Aggiungi il volume ${slots + 1} alla serie" title="Aggiungi il volume ${slots + 1}">+</button>`;
 
   const meter = (src, cls) => slots && slots <= 200 ? `<div class="meter ${cls}" aria-hidden="true">${Array.from({ length: slots }, (_, k) => `<i class="${src.has(k + 1) ? 'on' : ''}"></i>`).join('')}</div>` : '';
@@ -1157,6 +1159,14 @@ function drawVolumes(focusN, popN) {
     touch(id); save(); updateTopStat();
     if (added) drawDetail(); else drawVolumes();
     $('#vol-more')?.focus();
+  });
+  $('#vol-less')?.addEventListener('click', () => {
+    const added = ensureInLib(cur);
+    const s = DB.series[id], v = slots - 1;
+    s.totalOverride = v > 0 && v !== baseVolumes(s) ? v : null;
+    touch(id); save(); updateTopStat();
+    if (added) drawDetail(); else drawVolumes();
+    ($('#vol-less') || $('#vol-more'))?.focus();
   });
   $('#range-form').addEventListener('submit', e => {
     e.preventDefault();
