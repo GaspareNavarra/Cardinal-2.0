@@ -591,6 +591,10 @@ const newEntryId = () => Date.now() + Math.random();
 const entryId = () => history.state?.i ?? null;
 let curEntry = entryId();
 addEventListener('scroll', () => { if (curEntry != null) scrollMem.set(curEntry, scrollY); }, { passive: true });
+// la testata è fissa (con sticky, su iPhone la pagina si vedeva sopra e il menu perdeva le icone):
+// la pagina le lascia il suo spazio con --top-h (0 quando è nascosta, nelle pagine di accesso)
+{ const top = document.querySelector('.top');
+  if (top) new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')).observe(top); }
 addEventListener('hashchange', () => {
   if (!started) return;
   if (curEntry != null) scrollMem.set(curEntry, scrollY);
