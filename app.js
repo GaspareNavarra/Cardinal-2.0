@@ -590,14 +590,18 @@ const scrollMem = new Map();
 const newEntryId = () => Date.now() + Math.random();
 const entryId = () => history.state?.i ?? null;
 let curEntry = entryId();
-addEventListener('scroll', () => { if (curEntry != null) scrollMem.set(curEntry, scrollY); }, { passive: true });
+// scorre body, non la pagina intera (html.app in styles.css): su iPhone Safari 26 la pagina scorsa via
+// si vedeva sotto l'ora, sopra la testata. Per lo scorrimento si usa quindi SCROLLER, non window
+const SCROLLER = document.body;
+const scrollPos = () => SCROLLER.scrollTop;
+SCROLLER.addEventListener('scroll', () => { if (curEntry != null) scrollMem.set(curEntry, scrollPos()); }, { passive: true });
 // la testata è fissa (con sticky, su iPhone la pagina si vedeva sopra e il menu perdeva le icone):
 // la pagina le lascia il suo spazio con --top-h (0 quando è nascosta, nelle pagine di accesso)
 { const top = document.querySelector('.top');
   if (top) new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')).observe(top); }
 addEventListener('hashchange', () => {
   if (!started) return;
-  if (curEntry != null) scrollMem.set(curEntry, scrollY);
+  if (curEntry != null) scrollMem.set(curEntry, scrollPos());
   let id = entryId();
   const back = id != null && scrollMem.has(id);
   if (id == null) { id = newEntryId(); history.replaceState({ ...(history.state || {}), i: id }, ''); }
@@ -607,7 +611,7 @@ addEventListener('hashchange', () => {
   const y = back ? scrollMem.get(id) : location.hash.startsWith('#/cerca') ? null : 0;
   pageChange(() => {
     route();
-    if (y != null) { scrollTo(0, y); scrollMem.set(id, y); }
+    if (y != null) { SCROLLER.scrollTo(0, y); scrollMem.set(id, y); }
   });
   // il focus alla pagina nuova (per chi naviga da tastiera o con lettore di schermo) arriva a animazione finita:
   // dentro il cambio pagina obbligava il browser a ricalcolare tutto e bloccava l'animazione per un secondo

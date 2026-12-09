@@ -132,6 +132,11 @@ body.scan::after {
 /* testata fissa, non sticky: su iPhone una testata sticky arrivava in ritardo scorrendo (si vedevano i volumi sopra)
    e il menu fisso al suo interno perdeva icone e scritte. Il suo spazio lo tiene body con --top-h (app.js) */
 body { padding-top: var(--top-h, 0px); }
+/* nell'app scorre body, non la pagina: su iPhone Safari 26 mostrava sotto l'ora la pagina già scorsa via.
+   Così sotto l'ora c'è sempre il fondo. Lo scorrimento in app.js passa da SCROLLER */
+html.app { height: 100%; overflow: hidden; }
+html.app body { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior-y: none; scrollbar-width: none; }
+html.app body::-webkit-scrollbar { display: none; }
 .top {
   position: fixed; top: 0; left: 0; right: 0; z-index: 20;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
