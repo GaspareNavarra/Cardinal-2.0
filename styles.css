@@ -131,13 +131,7 @@ body.scan::after {
 /* ---------- Testata ---------- */
 /* testata fissa, non sticky: su iPhone una testata sticky arrivava in ritardo scorrendo (si vedevano i volumi sopra)
    e il menu fisso al suo interno perdeva icone e scritte. Il suo spazio lo tiene body con --top-h (app.js) */
-body { padding-top: var(--top-h, 0px); }
-/* nell'app scorre body, non la pagina: su iPhone Safari 26 mostrava sotto l'ora la pagina già scorsa via.
-   Così sotto l'ora c'è sempre il fondo. Lo scorrimento in app.js passa da SCROLLER */
-html.app { height: 100%; overflow: hidden; }
-html.app body { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior-y: none; scrollbar-width: none; }
-html.app body::-webkit-scrollbar { display: none; }
-.top {
+body { padding-top: var(--top-h, 0px); }.top {
   position: fixed; top: 0; left: 0; right: 0; z-index: 20;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
   padding: calc(env(safe-area-inset-top, 0px) + 14px) var(--pad) 14px;
@@ -1327,3 +1321,90 @@ body.scan-on .toast { z-index: 80; }
 .scan-credit { margin: 0; font-size: var(--t-xs); color: var(--faint); }
 .scan-card .cur::after, .scan-status .cur::after, .sc-cands .cur::after { content: "▍"; color: var(--accent); animation: blink .8s steps(1) infinite; margin-left: 2px; }
 @media (prefers-reduced-motion: reduce) { .scan-view { transition: none; } .scan-line { animation: none; } }
+
+/* ============================================================
+   LISTE
+   ============================================================ */
+.lists { display: grid; gap: 18px; max-width: 860px; margin-top: 18px; }
+.lst-intro .sub { max-width: 40rem; }
+.lst-card {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px;
+  padding: 14px 16px; text-decoration: none; color: var(--ink);
+  transition: border-color .15s, background-color .15s;
+}
+.lst-card:hover { border-color: var(--accent); }
+.lst-main { display: grid; gap: 2px; min-width: 0; }
+.lst-main b { font-weight: 600; font-size: var(--t-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lst-main small { color: var(--dim); font-size: var(--t-sm); }
+.lst-go svg { width: 20px; height: 20px; fill: none; stroke: var(--dim); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.lst-ico, .lst-thumbs { display: flex; align-items: flex-end; gap: 2px; height: 48px; min-width: 52px; }
+.lst-ico .spine { --c: var(--accent); }
+.lst-thumbs img, .lst-thumbs i { width: 24px; height: 36px; object-fit: cover; border-radius: 2px; margin-left: -8px; box-shadow: -2px 0 6px rgba(0,0,0,.5); background: var(--c, var(--accent)); }
+.lst-thumbs img:first-child, .lst-thumbs i:first-child { margin-left: 0; }
+.lst-thumbs { align-items: center; padding-left: 2px; }
+.lst-auto { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.lst-sec { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.lst-form { display: flex; gap: 8px; padding: 10px; }
+.lst-form .field { flex: 1; min-width: 0; }
+.lst-grid { display: grid; gap: 10px; }
+.lst-none { margin: 0; }
+
+.lst-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 18px; }
+.lst-title { min-width: 0; }
+.lst-title .h-title { overflow-wrap: anywhere; }
+.lst-rename { display: flex; flex-wrap: wrap; gap: 8px; }
+.lst-rename .field { flex: 1 1 220px; font-size: var(--t-lg); }
+.lst-actions .btn svg, .lst-tools .btn svg { width: 18px; height: 18px; }
+.lst-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lst-item {
+  display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 4px 14px;
+  padding: 8px 12px 8px 8px; border: 1px solid var(--edge-soft); border-radius: 6px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 14%, transparent), transparent 55%), var(--panel);
+}
+.lst-cv { display: block; width: 44px; aspect-ratio: 2 / 3; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--c) 50%, var(--void)); }
+.lst-cv img { width: 100%; height: 100%; object-fit: cover; }
+.lst-txt { display: grid; gap: 2px; min-width: 0; }
+.lst-t { font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lst-t:hover { color: var(--accent); }
+.lst-v { color: var(--dim); font-size: var(--t-sm); }
+.lst-n { min-width: 2.2em; text-align: right; color: var(--accent); font-size: var(--t-lg); }
+.lst-tools { display: flex; gap: 2px; }
+.lst-tools .btn { min-height: 40px; width: 40px; padding: 0; }
+.lst-edit { grid-column: 2 / -1; display: flex; gap: 8px; }
+.lst-edit .field { flex: 1; min-width: 0; }
+.lst-unknown a { color: var(--dim); }
+.lst-empty { margin-top: 0; }
+
+/* finestra "Aggiungi a una lista" */
+.lst-dlg { padding: 0; border: 0; background: transparent; color: var(--ink); width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); overflow: visible; }
+.lst-dlg::backdrop { background: rgba(5, 6, 16, .6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.dl-in { display: grid; gap: 14px; padding: 18px 18px 16px; background: var(--panel-strong); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; }
+.dl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px -6px -6px 0; }
+.dl-head h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
+.dl-x { width: 40px; padding: 0; }
+.dl-t { margin: 0; color: var(--dim); }
+.dl-mode { width: 100%; }
+.dl-mode button { flex: 1; }
+.dl-vols .hint { margin-top: 6px; }
+.dl-vols .field { width: 100%; }
+.dl-lab { margin: 4px 0 -4px; font-size: var(--t-sm); color: var(--dim); }
+.dl-lists { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dl-pick {
+  width: 100%; display: grid; gap: 2px; text-align: left; padding: 10px 14px; cursor: pointer;
+  background: rgba(231,229,247,.04); border: 1px solid var(--edge); border-radius: 4px; color: var(--ink);
+}
+.dl-pick:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.dl-pick span { font-weight: 600; }
+.dl-pick small { color: var(--dim); font-size: var(--t-xs); }
+.dl-new { display: flex; gap: 8px; }
+.dl-new .field { flex: 1; min-width: 0; }
+.dl-err { margin: -4px 0 0; color: var(--danger); font-size: var(--t-sm); min-height: 0; }
+.dl-err:empty { display: none; }
+@media (max-width: 560px) {
+  .lst-actions { width: 100%; }
+  .lst-item { grid-template-columns: 40px 1fr auto; gap: 4px 10px; }
+  .lst-cv { width: 40px; }
+  .nav a { padding: 8px 12px; }
+}
+/* i display qui sopra scavalcano l'attributo hidden: questi riquadri si aprono e chiudono con hidden */
+.lst-form[hidden], .lst-rename[hidden], .lst-edit[hidden], .dl-vols[hidden], .lists [hidden] { display: none; }

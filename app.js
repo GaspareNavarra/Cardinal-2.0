@@ -44,8 +44,8 @@ const LOOK_FIELDS = ['accent', 'glass', 'blur', 'depth', 'scan'];
 let UID = null;
 const keyFor = uid => `${KEY}:${uid}`;
 const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const normalize = d => (d && d.series ? { series: d.series, settings: { ...DEFAULTS, ...d.settings }, deleted: d.deleted || {}, settingsAt: d.settingsAt || 0, syncedAt: d.syncedAt || 0, tag: d.tag || null } : null);
-const blankDB = () => ({ series: {}, settings: { ...DEFAULTS, ...(readJSON(LOOK_KEY) || {}) }, deleted: {}, settingsAt: 0 });
+const normalize = d => (d && d.series ? { series: d.series, settings: { ...DEFAULTS, ...d.settings }, deleted: d.deleted || {}, settingsAt: d.settingsAt || 0, syncedAt: d.syncedAt || 0, tag: d.tag || null, lists: d.lists || {}, listsDeleted: d.listsDeleted || {} } : null);
+const blankDB = () => ({ series: {}, settings: { ...DEFAULTS, ...(readJSON(LOOK_KEY) || {}) }, deleted: {}, settingsAt: 0, lists: {}, listsDeleted: {} });
 let DB = blankDB();
 
 function persist() {
@@ -90,6 +90,9 @@ let Sync = null;
 function touch(id) { if (DB.series[id]) DB.series[id].updatedAt = Date.now(); delete DB.deleted[id]; }
 function bury(id) { DB.deleted[id] = Date.now(); delete DB.series[id]; }
 function settingsTouched() { DB.settingsAt = Date.now(); }
+// le liste con nome funzionano come le serie: ora dell'ultima modifica e lapidi per quelle eliminate
+function touchList(id) { if (DB.lists[id]) DB.lists[id].updatedAt = Date.now(); delete DB.listsDeleted[id]; }
+function buryList(id) { DB.listsDeleted[id] = Date.now(); delete DB.lists[id]; }
 
 /* ---------------- Utilità ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -419,6 +422,11 @@ const ICON = {
   device: '<svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="13" height="10" rx="1.2"/><path d="M6 18h6M9 14v4"/><rect x="16.5" y="8" width="5" height="11" rx="1"/><path d="M18.5 17h1"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
+  list: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h7M4 6h.5M4 12h.5M4 18h.5"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="M12 15V3.5M8 7.5l4-4 4 4"/><path d="M8 11H6.5A1.5 1.5 0 0 0 5 12.5v7A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>',
   barcode: '<svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="M7.5 8v8M10.5 8v8M13 8v8M16.5 8v8"/></svg>',
   dir: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4.5 7.5 8 4l3.5 3.5"/><path d="M14 7h6M14 12h4.5M14 17h3"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
@@ -474,7 +482,7 @@ function route() {
   if (!signedIn() && !GUEST.includes(a)) { a = knownHere() ? 'accesso' : 'benvenuto'; b = undefined; history.replaceState(history.state, '', `#/${a}`); }
   if (signedIn() && a === 'accesso') { history.replaceState(null, '', '#/profilo'); a = 'profilo'; }
   if (signedIn() && a === 'benvenuto') { history.replaceState(null, '', '#/'); a = ''; }
-  const next = a === 'manga' && b ? 'manga' : ['cerca', 'sistema', 'accesso', 'profilo', 'benvenuto'].includes(a) ? a : 'lib';
+  const next = a === 'manga' && b ? 'manga' : ['cerca', 'liste', 'sistema', 'accesso', 'profilo', 'benvenuto'].includes(a) ? a : 'lib';
   if (page === 'lib' && next === 'manga' && !libUI.filter && $('#shelves .run', view)) keepLibrary();
   else if (next !== 'lib' && next !== 'manga') dropKept();
   page = next;
@@ -485,6 +493,7 @@ function route() {
   if (next !== 'lib') libUI.filter = ''; // il filtro per titolo non si ricorda mai
   if (a === 'cerca') renderSearch();
   else if (a === 'manga' && b) renderDetail(Number(b));
+  else if (a === 'liste') renderLists(b);
   else if (a === 'sistema') renderSettings();
   else if (a === 'accesso') renderAuth();
   else if (a === 'benvenuto') renderWelcome();
@@ -590,18 +599,14 @@ const scrollMem = new Map();
 const newEntryId = () => Date.now() + Math.random();
 const entryId = () => history.state?.i ?? null;
 let curEntry = entryId();
-// scorre body, non la pagina intera (html.app in styles.css): su iPhone Safari 26 la pagina scorsa via
-// si vedeva sotto l'ora, sopra la testata. Per lo scorrimento si usa quindi SCROLLER, non window
-const SCROLLER = document.body;
-const scrollPos = () => SCROLLER.scrollTop;
-SCROLLER.addEventListener('scroll', () => { if (curEntry != null) scrollMem.set(curEntry, scrollPos()); }, { passive: true });
+addEventListener('scroll', () => { if (curEntry != null) scrollMem.set(curEntry, scrollY); }, { passive: true });
 // la testata è fissa (con sticky, su iPhone la pagina si vedeva sopra e il menu perdeva le icone):
 // la pagina le lascia il suo spazio con --top-h (0 quando è nascosta, nelle pagine di accesso)
 { const top = document.querySelector('.top');
   if (top) new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')).observe(top); }
 addEventListener('hashchange', () => {
   if (!started) return;
-  if (curEntry != null) scrollMem.set(curEntry, scrollPos());
+  if (curEntry != null) scrollMem.set(curEntry, scrollY);
   let id = entryId();
   const back = id != null && scrollMem.has(id);
   if (id == null) { id = newEntryId(); history.replaceState({ ...(history.state || {}), i: id }, ''); }
@@ -611,7 +616,7 @@ addEventListener('hashchange', () => {
   const y = back ? scrollMem.get(id) : location.hash.startsWith('#/cerca') ? null : 0;
   pageChange(() => {
     route();
-    if (y != null) { SCROLLER.scrollTo(0, y); scrollMem.set(id, y); }
+    if (y != null) { scrollTo(0, y); scrollMem.set(id, y); }
   });
   // il focus alla pagina nuova (per chi naviga da tastiera o con lettore di schermo) arriva a animazione finita:
   // dentro il cambio pagina obbligava il browser a ricalcolare tutto e bloccava l'animazione per un secondo
@@ -1363,6 +1368,7 @@ function drawDetail() {
             ${lib
               ? `<span class="btn" aria-disabled="true">${ICON.check}In libreria</span><button class="btn danger" type="button" id="remove">Rimuovi dalla libreria</button>`
               : `<button class="btn primary" type="button" id="add">${ICON.plus}Aggiungi alla libreria</button>`}
+            <button class="btn" type="button" id="to-list">${ICON.list}${listsWith(id).length ? 'Nelle tue liste' : 'Aggiungi a una lista'}</button>
           </div>
           <section class="plot">
             <h2>Trama</h2>
@@ -1389,6 +1395,7 @@ function drawDetail() {
     toast('Rimosso dalla libreria', { label: 'Annulla', run: () => { DB.series[id] = backup; touch(id); save(); updateTopStat(); if (detail?.id === id) drawDetail(); } });
   });
   $('#more')?.addEventListener('click', () => { detail.expanded = !detail.expanded; drawDetail(); });
+  $('#to-list').addEventListener('click', e => openListDialog(cur, e.currentTarget));
   drawVolumes();
   drawCovers();
 }
@@ -1740,6 +1747,7 @@ function renderSettings() {
       DB.series = d.series;
       for (const id of Object.keys(DB.series)) touch(id);
       DB.settings = { ...DEFAULTS, ...d.settings }; settingsTouched();
+      if (d.lists && typeof d.lists === 'object') for (const l of Object.values(d.lists)) if (l?.id && Array.isArray(l.items)) { DB.lists[l.id] = l; touchList(l.id); }
       save(); applySettings(); updateTopStat(); renderSettings();
       toast(`Backup importato: ${n} serie`);
     } catch { toast('Questo file non è un backup di Cardinal.'); }
@@ -1772,6 +1780,8 @@ function pendingCount() {
   let n = Object.values(DB.series).filter(s => (s.updatedAt || s.addedAt || 0) > since).length;
   n += Object.entries(DB.deleted).filter(([id, ts]) => !DB.series[id] && ts > since).length;
   if ((DB.settingsAt || 0) > since) n++;
+  n += Object.values(DB.lists).filter(l => (l.updatedAt || 0) > since).length;
+  n += Object.entries(DB.listsDeleted).filter(([id, ts]) => !DB.lists[id] && ts > since).length;
   return n;
 }
 
@@ -2219,7 +2229,310 @@ function onRemoteChange() {
   if (h.startsWith('#/profilo')) { if (!profileEditing) renderProfile(); }
   else if (h.startsWith('#/manga/') && detail) drawDetail();
   else if (h.startsWith('#/sistema')) renderSettings();
+  else if (h.startsWith('#/liste')) { if (!listEditing()) renderLists(h.split('/')[2]); }
   else if (!h.startsWith('#/cerca')) renderLibrary();
+}
+
+/* ============================================================
+   LISTE (#/liste): volumi mancanti e liste con nome
+   ============================================================
+   "Volumi mancanti" si calcola dalla libreria (solo le serie con il totale noto).
+   Le liste con nome (DB.lists) le crea l'utente: ogni voce è una serie, tutta o solo alcuni volumi, con titolo
+   e copertina copiati dentro, così si vede anche una serie che non è in libreria. Si salvano online come le
+   serie (tabella user_lists, vince la modifica più recente): ogni modifica passa da touchList(id), poi save(). */
+const listId = () => { const b = new Uint8Array(8); crypto.getRandomValues(b); return [...b].map(x => x.toString(36).padStart(2, '0')).join(''); };
+
+// [1,2,3,5,7,8] → "1–3, 5, 7, 8"
+function fmtRanges(arr) {
+  const v = [...new Set(arr)].filter(n => n > 0).sort((a, b) => a - b), out = [];
+  for (let i = 0; i < v.length; i++) {
+    let j = i; while (j + 1 < v.length && v[j + 1] === v[j] + 1) j++;
+    out.push(j > i + 1 ? `${v[i]}–${v[j]}` : j === i + 1 ? `${v[i]}, ${v[j]}` : `${v[i]}`);
+    i = j;
+  }
+  return out.join(', ');
+}
+const volsLabel = v => `${v.length === 1 ? 'Volume' : 'Volumi'} ${fmtRanges(v)}`;
+const missingOf = s => { const t = totalOf(s); if (!t) return null; const own = new Set(s.owned || []), out = []; for (let i = 1; i <= t; i++) if (!own.has(i)) out.push(i); return out; };
+function missingData() {
+  const rows = [], unknown = [];
+  for (const s of Object.values(DB.series)) { const m = missingOf(s); if (m == null) unknown.push(s); else if (m.length) rows.push({ s, vols: m }); }
+  const byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b), 'it');
+  rows.sort((a, b) => byTitle(a.s, b.s)); unknown.sort(byTitle);
+  return { rows, unknown, vols: rows.reduce((n, r) => n + r.vols.length, 0) };
+}
+
+const itemSnap = s => ({ id: Number(s.id), titleRomaji: s.titleRomaji || null, titleEnglish: s.titleEnglish || null, titleNative: s.titleNative || null, thumb: s.thumb || s.cover || null, color: s.color || null });
+// se la serie è in libreria, titoli e copertina vengono da lì (più aggiornati della copia nella voce)
+const itemSeries = it => ({ ...it, ...(DB.series[it.id] ? itemSnap(DB.series[it.id]) : {}) });
+const itemVols = it => (it.vols?.length ? volsLabel(it.vols) : 'Tutta la serie');
+const listsWith = id => Object.values(DB.lists).filter(l => l.items.some(i => i.id === Number(id)));
+const listsSorted = () => Object.values(DB.lists).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+function countText(l) {
+  if (!l.items.length) return 'Vuota';
+  const v = l.items.reduce((n, i) => n + (i.vols?.length || 0), 0);
+  return `${l.items.length} serie${v ? `, ${v} ${volWord(v)} scelti` : ''}`;
+}
+// un campo della pagina è in uso: la sincronizzazione non ridisegna sopra quello che stai scrivendo
+const listEditing = () => !!document.activeElement?.matches?.('main#view input, dialog input');
+
+/* testo da copiare o mandare (WhatsApp, note…) */
+const listText = (title, rows) => [title, '', ...rows.map(r => `• ${r.t}: ${r.v}`)].join('\n');
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('Lista copiata: incollala dove vuoi'); return; } catch {}
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;opacity:0';
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  toast(ok ? 'Lista copiata: incollala dove vuoi' : 'Il browser non mi lascia copiare il testo.');
+}
+async function shareText(title, text) {
+  try { await navigator.share({ title, text }); } catch (e) { if (e?.name !== 'AbortError') copyText(text); }
+}
+const textTools = () => `<button class="btn" type="button" id="lst-copy">${ICON.copy}Copia come testo</button>${navigator.share ? `<button class="btn" type="button" id="lst-send">${ICON.share}Invia</button>` : ''}`;
+function bindTextTools(title, textOf) {
+  $('#lst-copy', view)?.addEventListener('click', () => copyText(textOf()));
+  $('#lst-send', view)?.addEventListener('click', () => shareText(title, textOf()));
+}
+
+function renderLists(b) {
+  if (b === 'mancanti') renderMissing();
+  else if (b) renderListPage(b);
+  else renderListsHome();
+}
+
+const listBack = () => `<a class="btn ghost back" href="#/liste">${ICON.back}Liste</a>`;
+const ghostIcon = () => [1, 2, 3, 4].map(i => `<span class="spine${i % 2 ? '' : ' ghost'}" style="--c:var(--accent);--h:${30 + i * 4}px;--w:9px"></span>`).join('');
+
+function renderListsHome() {
+  const md = missingData(), lists = listsSorted(), none = !Object.keys(DB.series).length;
+  view.innerHTML = `
+    <section class="lists">
+      <div class="lst-intro">
+        <h1 class="h-title">Liste</h1>
+        <p class="sub">Quello che ti manca e le liste che crei tu, da tenere a portata di mano o da mandare a qualcuno.</p>
+      </div>
+      <a class="lst-card glass lst-auto" href="#/liste/mancanti">
+        <span class="lst-ico" aria-hidden="true">${ghostIcon()}</span>
+        <span class="lst-main"><b>Volumi mancanti</b><small>${md.vols ? `${md.vols} ${volWord(md.vols)} in ${md.rows.length} serie` : none ? 'La libreria è vuota' : 'Non ti manca niente'}</small></span>
+        <span class="lst-go" aria-hidden="true">${ICON.chev}</span>
+      </a>
+      <div class="lst-sec">
+        <h2 class="h-sec">Le tue liste</h2>
+        <button class="btn" type="button" id="lst-new" aria-expanded="false" aria-controls="lst-form">${ICON.plus}Nuova lista</button>
+      </div>
+      <form class="lst-form glass" id="lst-form" hidden>
+        <input class="field" id="lst-name" maxlength="60" autocomplete="off" placeholder="Es. Da comprare a Lucca" aria-label="Nome della nuova lista" required>
+        <button class="btn primary" type="submit">Crea</button>
+      </form>
+      ${lists.length
+        ? `<div class="lst-grid">${lists.map(listCardHTML).join('')}</div>`
+        : `<p class="sub lst-none">Non hai ancora liste. Creane una qui, oppure apri una serie e tocca «Aggiungi a una lista».</p>`}
+    </section>`;
+  $('#lst-new').addEventListener('click', e => {
+    const f = $('#lst-form'), open = f.hidden;
+    f.hidden = !open; e.currentTarget.setAttribute('aria-expanded', String(open));
+    if (open) $('#lst-name').focus();
+  });
+  $('#lst-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('#lst-name').value.trim(); if (!name) return;
+    const id = createList(name); save();
+    go(`#/liste/${id}`);
+  });
+}
+function createList(name) {
+  const id = listId(), now = Date.now();
+  DB.lists[id] = { id, name: name.slice(0, 60), items: [], createdAt: now, updatedAt: now };
+  touchList(id);
+  return id;
+}
+function listCardHTML(l) {
+  const thumbs = l.items.slice(0, 4).map(itemSeries)
+    .map(s => s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy" decoding="async">` : `<i style="--c:${esc(s.color || 'var(--accent)')}"></i>`).join('');
+  return `<a class="lst-card glass" href="#/liste/${esc(l.id)}">
+    <span class="lst-thumbs" aria-hidden="true">${thumbs || ghostIcon()}</span>
+    <span class="lst-main"><b>${esc(l.name)}</b><small>${countText(l)}</small></span>
+    <span class="lst-go" aria-hidden="true">${ICON.chev}</span>
+  </a>`;
+}
+function itemRowHTML(s, volsText, n, extra = '') {
+  const t = esc(titleOf(s));
+  return `<li class="lst-item" style="--c:${esc(s.color || DB.settings.accent)}">
+    <a class="lst-cv" href="#/manga/${s.id}" tabindex="-1" aria-hidden="true">${s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy" decoding="async">` : ''}</a>
+    <div class="lst-txt"><a class="lst-t" href="#/manga/${s.id}">${t}</a><span class="lst-v">${esc(volsText)}</span></div>
+    ${n != null ? `<span class="lst-n mono" aria-hidden="true">${n}</span>` : ''}${extra}
+  </li>`;
+}
+
+function renderMissing() {
+  const md = missingData(), title = 'Volumi mancanti';
+  view.innerHTML = `
+    ${listBack()}
+    <section class="lists">
+      <div class="lst-top">
+        <div>
+          <h1 class="h-title">${title}</h1>
+          <p class="sub">${md.vols ? `${md.vols} ${volWord(md.vols)} in ${md.rows.length} serie. Si aggiorna da sola quando segni i volumi che hai.` : 'Non ti manca nessun volume delle serie di cui si conosce il totale.'}</p>
+        </div>
+        ${md.vols ? `<div class="row lst-actions">${textTools()}</div>` : ''}
+      </div>
+      ${md.rows.length ? `<ul class="lst-items">${md.rows.map(r => itemRowHTML(r.s, volsLabel(r.vols), r.vols.length)).join('')}</ul>` : ''}
+      ${md.unknown.length ? `<p class="hint lst-unknown">Non contate perché non si sa quanti volumi hanno: ${md.unknown.map(s => `<a href="#/manga/${s.id}">${esc(titleOf(s))}</a>`).join(', ')}. Il totale si può scrivere nella pagina della serie.</p>` : ''}
+    </section>`;
+  bindTextTools(title, () => listText(title, md.rows.map(r => ({ t: titleOf(r.s), v: fmtRanges(r.vols) }))));
+}
+
+function renderListPage(id) {
+  const l = DB.lists[id];
+  if (!l) {
+    view.innerHTML = `${listBack()}<div class="empty glass"><h2>Lista non trovata</h2><p>Forse l'hai eliminata, anche da un altro dispositivo.</p><a class="btn primary" href="#/liste">Torna alle liste</a></div>`;
+    return;
+  }
+  const items = l.items.map(itemSeries);
+  const tools = it => {
+    const t = esc(titleOf(itemSeries(it)));
+    return `<div class="lst-tools">
+      <button class="btn ghost" type="button" data-edit="${it.id}" aria-label="Cambia i volumi di ${t}" title="Cambia i volumi">${ICON.edit}</button>
+      <button class="btn ghost" type="button" data-drop="${it.id}" aria-label="Togli ${t} dalla lista" title="Togli dalla lista">${ICON.close}</button>
+    </div>
+    <form class="lst-edit" data-for="${it.id}" hidden>
+      <input class="field mono" value="${esc(it.vols?.length ? fmtRanges(it.vols) : '')}" placeholder="Vuoto = tutta la serie" autocomplete="off" aria-label="Volumi di ${t}, ad esempio 3, 5-7. Vuoto per tutta la serie">
+      <button class="btn primary" type="submit">Salva</button>
+    </form>`;
+  };
+  view.innerHTML = `
+    ${listBack()}
+    <section class="lists">
+      <div class="lst-top">
+        <div class="lst-title">
+          <h1 class="h-title" id="lst-h">${esc(l.name)}</h1>
+          <form class="lst-rename" id="lst-rename" hidden>
+            <input class="field" id="lst-rn" maxlength="60" value="${esc(l.name)}" autocomplete="off" aria-label="Nome della lista" required>
+            <button class="btn primary" type="submit">Salva</button>
+            <button class="btn ghost" type="button" id="lst-rn-x">Annulla</button>
+          </form>
+          <p class="sub">${countText(l)}</p>
+        </div>
+        <div class="row lst-actions">
+          ${items.length ? textTools() : ''}
+          <button class="btn ghost" type="button" id="lst-ren">${ICON.edit}Rinomina</button>
+          <button class="btn danger" type="button" id="lst-del">Elimina lista</button>
+        </div>
+      </div>
+      ${items.length
+        ? `<ul class="lst-items">${l.items.map((it, k) => itemRowHTML(items[k], itemVols(it), null, tools(it))).join('')}</ul>`
+        : `<div class="empty glass lst-empty"><h2>La lista è vuota</h2><p>Apri una serie, dalla libreria o da Cerca, e tocca «Aggiungi a una lista».</p><a class="btn primary" href="#/cerca">Cerca un manga</a></div>`}
+    </section>`;
+
+  bindTextTools(l.name, () => listText(l.name, l.items.map(it => ({ t: titleOf(itemSeries(it)), v: it.vols?.length ? `${it.vols.length === 1 ? 'volume' : 'volumi'} ${fmtRanges(it.vols)}` : 'tutta la serie' }))));
+  const renaming = on => { $('#lst-h').hidden = on; $('#lst-rename').hidden = !on; $('#lst-ren').hidden = on; if (on) $('#lst-rn').select(); else $('#lst-ren').focus(); };
+  $('#lst-ren').addEventListener('click', () => renaming(true));
+  $('#lst-rn-x').addEventListener('click', () => renaming(false));
+  $('#lst-rename').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('#lst-rn').value.trim(); if (!name) return;
+    l.name = name.slice(0, 60); touchList(id); save(); renderListPage(id);
+  });
+  $('#lst-del').addEventListener('click', () => {
+    const backup = DB.lists[id];
+    buryList(id); save(); go('#/liste');
+    toast(`Lista «${backup.name}» eliminata`, { label: 'Annulla', run: () => { DB.lists[id] = backup; touchList(id); save(); if (location.hash === '#/liste') renderListsHome(); } });
+  });
+  $$('[data-edit]', view).forEach(b => b.addEventListener('click', () => {
+    const f = $(`.lst-edit[data-for="${b.dataset.edit}"]`, view);
+    f.hidden = !f.hidden; if (!f.hidden) f.querySelector('input').focus();
+  }));
+  $$('.lst-edit', view).forEach(f => f.addEventListener('submit', e => {
+    e.preventDefault();
+    const it = l.items.find(i => i.id === Number(f.dataset.for)); if (!it) return;
+    const raw = f.querySelector('input').value.trim();
+    const set = raw ? parseRange(raw) : null;
+    if (raw && !set) { toast('Scrivi i volumi così: 3, 5-7'); return; }
+    it.vols = set ? [...set].sort((a, b) => a - b) : null;
+    touchList(id); save(); renderListPage(id);
+  }));
+  $$('[data-drop]', view).forEach(b => b.addEventListener('click', () => {
+    const k = l.items.findIndex(i => i.id === Number(b.dataset.drop)); if (k < 0) return;
+    const [gone] = l.items.splice(k, 1);
+    touchList(id); save(); renderListPage(id);
+    toast(`${titleOf(itemSeries(gone))} tolta dalla lista`, { label: 'Annulla', run: () => {
+      const cur = DB.lists[id]; if (!cur || cur.items.some(i => i.id === gone.id)) return;
+      cur.items.splice(Math.min(k, cur.items.length), 0, gone); touchList(id); save();
+      if (location.hash === `#/liste/${id}`) renderListPage(id);
+    } });
+  }));
+}
+
+/* "Aggiungi a una lista" dalla scheda di una serie: tutta la serie o alcuni volumi (se la serie è in libreria
+   sono già scritti quelli che mancano), poi si tocca la lista, o se ne crea una nuova al volo. */
+function openListDialog(s, from) {
+  const lib = DB.series[s.id], miss = lib ? missingOf(lib) : null;
+  let mode = miss?.length ? 'some' : 'all';
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lst-dlg';
+  dlg.setAttribute('aria-labelledby', 'dl-h');
+  const lists = listsSorted();
+  const inList = l => l.items.find(i => i.id === Number(s.id));
+  dlg.innerHTML = `
+    <form class="dl-in glass" method="dialog">
+      <div class="dl-head"><h2 id="dl-h">Aggiungi a una lista</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
+      <p class="dl-t">${esc(titleOf(s))}</p>
+      <div class="seg dl-mode" role="group" aria-label="Cosa mettere in lista">
+        <button type="button" data-dm="all">Tutta la serie</button>
+        <button type="button" data-dm="some">Alcuni volumi</button>
+      </div>
+      <div class="dl-vols">
+        <input class="field mono" id="dl-v" autocomplete="off" placeholder="Es. 3, 5-7" value="${miss?.length ? fmtRanges(miss) : ''}" aria-label="Volumi da mettere in lista" aria-describedby="dl-vh">
+        <p class="hint" id="dl-vh">${miss?.length ? 'Ci sono già i volumi che ti mancano: cambiali come vuoi.' : 'Numeri separati da virgole, col trattino per gli intervalli.'}</p>
+      </div>
+      ${lists.length ? `<p class="dl-lab">In quale lista?</p>
+      <ul class="dl-lists">${lists.map(l => { const it = inList(l); return `<li><button type="button" class="dl-pick" data-list="${esc(l.id)}"><span>${esc(l.name)}</span><small>${it ? `C'è già: ${esc(itemVols(it).toLowerCase())}` : countText(l)}</small></button></li>`; }).join('')}</ul>` : ''}
+      <div class="dl-new">
+        <input class="field" id="dl-name" maxlength="60" autocomplete="off" placeholder="${lists.length ? 'Oppure una lista nuova' : 'Nome della lista, es. Da comprare'}" aria-label="Nome di una nuova lista">
+        <button class="btn${lists.length ? '' : ' primary'}" type="button" id="dl-create">${ICON.plus}Crea${lists.length ? '' : ' e aggiungi'}</button>
+      </div>
+      <p class="dl-err" id="dl-err" role="alert"></p>
+    </form>`;
+  document.body.append(dlg);
+  const err = msg => { $('#dl-err', dlg).textContent = msg || ''; };
+  const setMode = m => {
+    mode = m;
+    $$('[data-dm]', dlg).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dm === m)));
+    $('.dl-vols', dlg).hidden = m !== 'some'; err();
+  };
+  setMode(mode);
+  $$('[data-dm]', dlg).forEach(b => b.addEventListener('click', () => { setMode(b.dataset.dm); if (mode === 'some') $('#dl-v', dlg).focus(); }));
+  const put = listIdTo => {
+    let vols = null;
+    if (mode === 'some') {
+      const set = parseRange($('#dl-v', dlg).value);
+      if (!set) { err('Scrivi i volumi così: 3, 5-7'); $('#dl-v', dlg).focus(); return; }
+      vols = [...set].sort((a, b) => a - b);
+    }
+    const l = DB.lists[listIdTo]; if (!l) return;
+    const old = inList(l), item = { ...itemSnap(lib || s), vols, addedAt: old?.addedAt || Date.now() };
+    if (old) l.items[l.items.indexOf(old)] = item; else l.items.push(item);
+    touchList(l.id); save();
+    dlg.close();
+    const btn = $('#to-list', view); if (btn) btn.innerHTML = `${ICON.list}Nelle tue liste`;
+    toast(`${old ? 'Aggiornata in' : 'Aggiunta a'} «${l.name}»`, { label: 'Apri', run: () => go(`#/liste/${l.id}`) });
+  };
+  $$('.dl-pick', dlg).forEach(b => b.addEventListener('click', () => put(b.dataset.list)));
+  const create = () => {
+    const name = $('#dl-name', dlg).value.trim();
+    if (!name) { err('Scrivi il nome della lista nuova.'); $('#dl-name', dlg).focus(); return; }
+    if (mode === 'some' && !parseRange($('#dl-v', dlg).value)) { err('Scrivi i volumi così: 3, 5-7'); $('#dl-v', dlg).focus(); return; }
+    put(createList(name));
+  };
+  $('#dl-create', dlg).addEventListener('click', create);
+  $('#dl-name', dlg).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); create(); } });
+  $('#dl-v', dlg).addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); // tocco fuori dal riquadro
+  dlg.addEventListener('close', () => { dlg.remove(); from?.isConnected && from.focus(); });
+  dlg.showModal();
+  (lists.length ? $('.dl-pick', dlg) : $('#dl-name', dlg))?.focus();
 }
 
 /* ============================================================

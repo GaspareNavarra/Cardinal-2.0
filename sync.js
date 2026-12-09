@@ -240,6 +240,43 @@ function describe(e) {
   return `Errore di sincronizzazione: ${e?.message || e}`;
 }
 
+async function syncLists(uid) {
+  const DB = app.db();
+  DB.lists ||= {}; DB.listsDeleted ||= {};
+  const { data: rows, error } = await sb.from('user_lists').select('id, data, deleted, updated_at');
+  if (error) throw error;
+  let changed = false;
+  const remoteTs = {};
+  for (const r of rows) {
+    const ts = Number(r.updated_at);
+    remoteTs[r.id] = ts;
+    const local = DB.lists[r.id];
+    const localTs = local ? (local.updatedAt || 0) : (DB.listsDeleted[r.id] ?? -1);
+    if (ts <= localTs) continue;
+    if (r.deleted) {
+      if (local) { delete DB.lists[r.id]; changed = true; }
+      DB.listsDeleted[r.id] = ts;
+    } else if (r.data) {
+      DB.lists[r.id] = { ...r.data, id: r.id, updatedAt: ts };
+      delete DB.listsDeleted[r.id];
+      changed = true;
+    }
+  }
+  const up = [];
+  for (const l of Object.values(DB.lists)) {
+    const ts = l.updatedAt || 1;
+    if (ts > (remoteTs[l.id] ?? -1)) up.push({ user_id: uid, id: l.id, data: { ...l, updatedAt: ts }, deleted: false, updated_at: ts });
+  }
+  for (const [id, ts] of Object.entries(DB.listsDeleted)) {
+    if (!DB.lists[id] && ts > (remoteTs[id] ?? -1)) up.push({ user_id: uid, id, data: null, deleted: true, updated_at: ts });
+  }
+  for (let i = 0; i < up.length; i += 100) {
+    const { error: e } = await sb.from('user_lists').upsert(up.slice(i, i + 100), { onConflict: 'user_id,id' });
+    if (e) throw e;
+  }
+  return changed;
+}
+
 async function run() {
   const uid = session.user.id;
   const startedAt = Date.now();
@@ -290,6 +327,12 @@ async function run() {
     const { error: e3 } = await sb.from('user_settings').upsert({ user_id: uid, data: DB.settings, updated_at: lts || 1 }, { onConflict: 'user_id' });
     if (e3) throw e3;
   }
+
+  // 3b. liste con nome (supabase/005_lists.sql): come le serie. Se la tabella non c'è ancora, il resto va avanti.
+  try {
+    if (await syncLists(uid)) changed = true;
+    state.listsError = null;
+  } catch (e) { state.listsError = describe(e); }
 
   // 4. tag: la fonte è il server. Se la tabella non c'è ancora, il resto della sincronizzazione funziona lo stesso.
   try {
