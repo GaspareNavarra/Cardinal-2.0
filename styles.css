@@ -465,6 +465,35 @@ select.field option { background: var(--deep); }
 .skeleton { background: linear-gradient(90deg, rgba(231,229,247,.03), rgba(231,229,247,.08), rgba(231,229,247,.03)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
+/* Cerca senza ricerca: recenti, consigli, tendenze, generi */
+.status[hidden], .discover[hidden] { display: none; }
+.discover { display: grid; gap: 34px; margin-top: 4px; padding-bottom: 12px; }
+.dsc-sec { display: grid; gap: 12px; min-width: 0; }
+.dsc-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.dsc-note { color: var(--faint); font-size: var(--t-xs); }
+.dsc-clear { margin-left: auto; min-height: 32px; font-size: var(--t-sm); }
+.strip {
+  display: grid; grid-auto-flow: column; grid-auto-columns: clamp(132px, 38vw, 172px); gap: 14px;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+  margin: 0 calc(var(--pad, 16px) * -1); padding: 2px var(--pad, 16px) 10px; scroll-padding: 0 var(--pad, 16px);
+}
+.strip > .card { scroll-snap-align: start; }
+@media (min-width: 1100px) { .strip { grid-auto-columns: clamp(160px, 10vw, 210px); } }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  min-height: 38px; padding: 0 14px; border-radius: 19px; cursor: pointer;
+  font: inherit; font-size: var(--t-sm); color: var(--ink);
+  background: rgba(231,229,247,.04); border: 1px solid var(--edge);
+  transition: border-color .15s, background-color .15s, color .15s;
+}
+.chip:hover, .chip:focus-visible { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.genres .chip { border-color: color-mix(in srgb, var(--accent) 30%, var(--edge)); }
+.status.genre { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.status.genre[hidden] { display: none; }
+.sr-br { flex-basis: 100%; height: 0; }
+.status .sr-back { margin: 0 0 4px -10px; min-height: 32px; font-family: var(--f-ui); }
+.sr-g { font: 600 var(--t-lg) var(--f-ui); color: var(--ink); }
+
 /* ============================================================
    DETTAGLIO
    ============================================================ */
@@ -1105,8 +1134,28 @@ html.vt-on main.kept, main.kept { view-transition-name: none; content-visibility
 .cv-head .hint a { color: inherit; }
 .cv-row {
   display: flex; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity; padding: 4px 2px 14px; scrollbar-width: thin;
+  scroll-snap-type: x proximity; padding: 4px 2px 14px;
 }
+
+/* frecce al posto della barra di scorrimento (arrowScroller in app.js) */
+.scroller { position: relative; min-width: 0; --sc-y: 42%; }
+.scroller:has(.cv-row) { --sc-y: calc(50% - 5px); }
+.scroller > .strip, .scroller > .cv-row { scrollbar-width: none; }
+.scroller > .strip::-webkit-scrollbar, .scroller > .cv-row::-webkit-scrollbar { display: none; }
+.sc-btn {
+  position: absolute; top: var(--sc-y); z-index: 2; translate: 0 -50%;
+  display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--edge); background: var(--panel-strong); color: var(--ink); cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0,0,0,.45);
+  transition: opacity .2s, border-color .2s, color .2s;
+}
+.sc-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sc-prev { left: -6px; }
+.sc-prev svg { transform: scaleX(-1); }
+.sc-next { right: -6px; }
+.sc-btn:hover, .sc-btn:focus-visible { border-color: var(--accent); color: var(--accent); }
+.sc-btn.off { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
+@media (hover: none) { .sc-btn { width: 36px; height: 36px; } .sc-prev { left: -4px; } .sc-next { right: -4px; } }
 .cv-it {
   position: relative; flex: 0 0 auto; width: clamp(92px, 8vw, 128px); aspect-ratio: 2 / 3;
   padding: 0; border: 1px solid var(--edge-soft); border-radius: 3px; overflow: hidden;

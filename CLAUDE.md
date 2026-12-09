@@ -98,6 +98,11 @@ Statica, senza build e senza npm. ES module vanilla.
 - **Obiettivi** (`ACHIEVEMENTS`, 18): volumi posseduti, serie, volumi letti, serie senza buchi, serie lunghe, ori, primo platino. Sbloccati in `DB.settings.achievements = { id: ms }` e non si perdono togliendo volumi. Si controllano a ogni `save()` (`checkAchievements()`).
 - Gli avvisi speciali (medaglie e obiettivi, `special()`) si mettono in fila e i messaggi normali aspettano che finiscano. La medaglia di una serie si annuncia prima degli obiettivi che sblocca.
 
+## Cerca
+- Senza ricerca scritta la pagina propone (`drawDiscover`): **Cercati di recente** (ultime 8, `cardinal-recent:<uid>` in localStorage, mai online; si ricorda una ricerca inviata o da cui apri un risultato), **Perché hai X** (raccomandazioni AniList dell'ultima serie aggiunta, senza quelle già in libreria), **Di tendenza adesso** (manga giapponesi, `TRENDING_DESC`), **Esplora per genere** (`GENRES` con nomi italiani → i 30 più popolari del genere nella griglia dei risultati, "Suggerimenti" per tornare).
+- Ogni riga è una richiesta passata da `aniQuery` nella cache delle ricerche (1 giorno), con chiavi che iniziano con `§`. Le schede sono le stesse dei risultati (`cardHTML`, `bindQuickAdd`), in strisce che scorrono di lato.
+- **File che scorrono di lato** (strisce di Cerca, copertine della scheda): niente barra di scorrimento, frecce ai lati (`arrowScroller()`, scelta dell'utente) che spariscono all'inizio e alla fine. Per una fila nuova basta chiamare `arrowScroller(el)` dopo averla disegnata.
+
 ## Fotocamera (codice a barre ISBN)
 - Pulsante "Scansiona" nella barra di Cerca → `openScanner()`: riquadro a tutto schermo con fotocamera, scheda del volume trovato, codice scritto a mano (anche ISBN-10), elenco dei volumi segnati in quella sessione.
 - Lettore: `BarcodeDetector` del browser se legge EAN-13, altrimenti (iPhone, Windows) `barcode-detector` in WebAssembly da jsDelivr (`BD_URL`, il file .wasm da fastly.jsdelivr.net; il service worker li tiene per l'offline). Si legge un fotogramma ogni 220 ms; lo stesso codice non riparte prima di 8 s.
