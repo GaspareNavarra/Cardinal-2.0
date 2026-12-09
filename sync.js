@@ -164,6 +164,25 @@ export async function deleteAccount() {
   setSession(null);
 }
 
+// Memoria condivisa dei codici ISBN (supabase/004_isbn.sql). Tutte e due non bloccano mai la scansione:
+// se la tabella non c'è ancora o manca la rete, isbnLookup risponde null e isbnConfirm non fa niente.
+export async function isbnLookup(isbn) {
+  if (!sb || !session || !navigator.onLine) return null;
+  try {
+    const { data, error } = await sb.rpc('isbn_lookup', { p_isbn: isbn });
+    if (error) return null;
+    const r = Array.isArray(data) ? data[0] : data;
+    return r?.anilist_id ? { id: Number(r.anilist_id), volume: Number(r.volume), votes: Number(r.votes) || 1 } : null;
+  } catch { return null; }
+}
+export async function isbnConfirm(isbn, id, volume) {
+  if (!sb || !session || !navigator.onLine) return false;
+  try {
+    const { error } = await sb.from('isbn_votes').upsert({ isbn, user_id: session.user.id, anilist_id: Number(id), volume: Number(volume), updated_at: new Date().toISOString() }, { onConflict: 'isbn,user_id' });
+    return !error;
+  } catch { return false; }
+}
+
 export function schedule() {
   if (!session) return;
   clearTimeout(timer);

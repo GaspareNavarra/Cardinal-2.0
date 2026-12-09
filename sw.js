@@ -1,5 +1,5 @@
 // Incrementa CACHE a ogni modifica dei file dell'app, altrimenti l'iPhone tiene la versione vecchia.
-const CACHE = 'cardinal-v38';
+const CACHE = 'cardinal-v39';
 const RUNTIME = 'cardinal-runtime';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'privacy.html', 'fonts.css',
   'fonts/chakra-petch-400-latin-ext.woff2', 'fonts/chakra-petch-400-latin.woff2', 'fonts/chakra-petch-400i-latin-ext.woff2', 'fonts/chakra-petch-400i-latin.woff2', 'fonts/chakra-petch-500-latin-ext.woff2', 'fonts/chakra-petch-500-latin.woff2', 'fonts/chakra-petch-600-latin-ext.woff2', 'fonts/chakra-petch-600-latin.woff2', 'fonts/jetbrains-mono-400-latin-ext.woff2', 'fonts/jetbrains-mono-400-latin.woff2'];
@@ -21,9 +21,10 @@ self.addEventListener('fetch', e => {
   const url = req.url;
   // Supabase (dati e accesso) passa sempre dalla rete: mai dalla cache
   if (url.includes('.supabase.co')) return;
-  // cdn.jsdelivr.net: la libreria di Supabase, così l'app si apre anche offline
+  // cdn.jsdelivr.net: la libreria di Supabase, così l'app si apre anche offline, e il lettore di codici a barre
+  // (fastly.jsdelivr.net: il suo file WebAssembly)
   // /api/mdcover: le copertine dei volumi da MangaDex (non cambiano mai)
-  const runtime = /\/api\/mdcover|s4\.anilist\.co|cdn\.jsdelivr\.net/.test(url);
+  const runtime = /\/api\/mdcover|s4\.anilist\.co|(cdn|fastly)\.jsdelivr\.net/.test(url);
   e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => {
     if (runtime && (res.ok || res.type === 'opaque')) {
       const copy = res.clone();

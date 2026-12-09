@@ -1208,3 +1208,87 @@ html.vt-on main.kept, main.kept { view-transition-name: none; content-visibility
 .doc li::marker { color: var(--accent); }
 .doc b { color: var(--ink); font-weight: 600; }
 .doc-foot { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--edge-soft); font-size: var(--t-sm); }
+
+/* ---------- Fotocamera: codice a barre ISBN ---------- */
+.prompt .scan-open {
+  display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 4px;
+  background: transparent; color: var(--ink); font: 500 var(--t-sm) var(--f-ui); cursor: pointer;
+}
+.prompt .scan-open:hover { border-color: var(--accent); color: var(--accent); }
+.scan-open svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 560px) { .prompt .ps { display: none; } .prompt .scan-open span { display: none; } .prompt .scan-open { width: 44px; justify-content: center; padding: 0; } }
+
+body.scan-on { overflow: hidden; }
+body.scan-on .toast { z-index: 80; }
+.scan-view {
+  position: fixed; inset: 0; z-index: 70; overflow-y: auto; overscroll-behavior: contain;
+  background: rgba(6,7,18,.94); opacity: 0; transition: opacity .2s;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px calc(var(--safe-b) + 24px);
+}
+.scan-view.on { opacity: 1; }
+.scan-box { max-width: 560px; margin: 0 auto; display: grid; gap: 14px; }
+.scan-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.scan-top h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
+.scan-top .cv-x { position: static; flex: 0 0 auto; }
+
+.scan-cam { position: relative; aspect-ratio: 4 / 3; max-height: 46vh; width: 100%; border-radius: 6px; overflow: hidden; background: var(--deep); border: 1px solid var(--edge); }
+.scan-cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-frame { position: absolute; left: 12%; right: 12%; top: 30%; bottom: 30%; pointer-events: none; }
+.scan-frame .corner { width: 22px; height: 22px; }
+.scan-line { position: absolute; left: 4%; right: 4%; top: 50%; height: 2px; background: var(--accent); box-shadow: 0 0 12px var(--accent); opacity: .85; animation: scan-sweep 1.8s ease-in-out infinite alternate; }
+@keyframes scan-sweep { from { transform: translateY(-34px); } to { transform: translateY(34px); } }
+.scan-view.found .scan-line { animation: none; opacity: 0; }
+.scan-view.found .scan-frame .corner { border-color: var(--ink); }
+.scan-cam-msg { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--dim); font-size: var(--t-sm); background: var(--deep); }
+.scan-cam:not(.off) .scan-cam-msg { display: none; }
+.scan-cam.off .scan-frame { display: none; }
+.scan-status { margin: 0; }
+.scan-status:empty { display: none; }
+
+.scan-card { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; padding: 14px; }
+.sc-cv { aspect-ratio: 2 / 3; border-radius: 2px; overflow: hidden; background: var(--deep); align-self: start; }
+.sc-cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sc-body { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.sc-body .status { margin: 0; }
+.sc-isbn { margin: 0; font-size: var(--t-xs); color: var(--dim); }
+.sc-t { margin: 0; font-size: var(--t-lg); font-weight: 600; line-height: 1.2; }
+.sc-sub { margin: 0; font-size: var(--t-sm); color: var(--dim); }
+.sc-vol { display: flex; align-items: center; gap: 8px; }
+.sc-vol label { font-size: var(--t-sm); color: var(--dim); margin-right: 4px; }
+.sc-step { width: 40px; padding: 0; justify-content: center; }
+.sc-n { width: 76px; text-align: center; -moz-appearance: textfield; }
+.sc-n::-webkit-outer-spin-button, .sc-n::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.sc-state { margin: 0; font-size: var(--t-sm); color: var(--ink); min-height: 1.4em; }
+.sc-state:empty { display: none; }
+.sc-acts .btn[disabled] { opacity: .45; cursor: not-allowed; box-shadow: none; }
+.sc-alt { grid-column: 1 / -1; display: grid; gap: 10px; }
+.sc-alt:empty { display: none; }
+.sc-other { justify-self: start; padding: 0; }
+.sc-alt-h { margin: 0; font-size: var(--t-xs); color: var(--dim); }
+.sc-find label { display: block; font-size: var(--t-xs); color: var(--dim); margin-bottom: 6px; }
+.sc-find .field { flex: 1; min-width: 0; }
+.sc-cands { display: grid; gap: 6px; }
+.sc-cands:empty { display: none; }
+.sc-cands .status { margin: 0; }
+.sc-cand {
+  display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left;
+  padding: 6px; border: 1px solid var(--edge-soft); border-radius: 4px; background: rgba(10,11,26,.35); color: var(--ink); cursor: pointer; font: inherit;
+}
+.sc-cand:hover { border-color: var(--accent); }
+.sc-cand-cv { aspect-ratio: 2 / 3; border-radius: 2px; overflow: hidden; background: var(--deep); }
+.sc-cand-cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sc-cand-t { font-size: var(--t-sm); font-weight: 500; line-height: 1.25; display: grid; gap: 2px; }
+.sc-cand-t small { font-size: var(--t-xs); color: var(--dim); font-weight: 400; }
+
+.scan-manual label { display: block; font-size: var(--t-xs); color: var(--dim); margin-bottom: 6px; }
+.scan-manual .field { flex: 1; min-width: 0; }
+.scan-done { border-top: 1px solid var(--edge-soft); padding-top: 12px; }
+.scan-done b { color: var(--accent); font-weight: 500; }
+.scan-done ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.scan-done li { display: flex; justify-content: space-between; gap: 12px; font-size: var(--t-sm); }
+.scan-done a { color: var(--ink); text-underline-offset: 3px; }
+.scan-done li span { color: var(--accent); }
+.scan-credit { margin: 0; font-size: var(--t-xs); color: var(--faint); }
+.scan-card .cur::after, .scan-status .cur::after, .sc-cands .cur::after { content: "▍"; color: var(--accent); animation: blink .8s steps(1) infinite; margin-left: 2px; }
+@media (prefers-reduced-motion: reduce) { .scan-view { transition: none; } .scan-line { animation: none; } }

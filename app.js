@@ -418,6 +418,8 @@ const ICON = {
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   device: '<svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="13" height="10" rx="1.2"/><path d="M6 18h6M9 14v4"/><rect x="16.5" y="8" width="5" height="11" rx="1"/><path d="M18.5 17h1"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
+  barcode: '<svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="M7.5 8v8M10.5 8v8M13 8v8M16.5 8v8"/></svg>',
   dir: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4.5 7.5 8 4l3.5 3.5"/><path d="M14 7h6M14 12h4.5M14 17h3"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.8 4-5.6 7.5-5.6s6.3 1.8 7.5 5.6"/></svg>',
@@ -787,6 +789,7 @@ function renderSearch() {
       <form class="prompt glass" role="search" id="search-form">
         <span class="ps mono" aria-hidden="true">system call: cerca &gt;</span>
         <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="titolo del manga" value="${esc(searchState.q)}" aria-label="Titolo del manga">
+        <button class="scan-open" type="button" id="scan-open" title="Aggiungi i volumi con la fotocamera">${ICON.barcode}<span>Scansiona</span></button>
       </form>
       <p class="status mono" id="search-status" role="status"></p>
       <div class="results" id="results"></div>
@@ -799,6 +802,7 @@ function renderSearch() {
     searchTimer = setTimeout(runSearch, aniFresh(aniGet('search', input.value)) ? 0 : 450);
   });
   $('#search-form').addEventListener('submit', e => { e.preventDefault(); clearTimeout(searchTimer); runSearch(); input.blur(); });
+  $('#scan-open').addEventListener('click', e => openScanner(e.currentTarget));
   drawResults();
   if (!searchState.results) setTimeout(() => input.focus(), 60);
 }
@@ -832,7 +836,7 @@ function drawResults() {
     if (!searchState.results) box.innerHTML = Array.from({ length: 8 }, () => '<div class="card glass"><div class="cv skeleton"></div><div class="card-body"><span class="card-m">&nbsp;</span></div></div>').join('');
     return;
   }
-  if (!searchState.results) { st.textContent = 'Scrivi un titolo: originale, inglese o giapponese.'; box.innerHTML = ''; return; }
+  if (!searchState.results) { st.textContent = 'Scrivi un titolo: originale, inglese o giapponese. Oppure scansiona il codice a barre di un volume.'; box.innerHTML = ''; return; }
   const res = searchState.results;
   if (!res.length) { st.textContent = `Nessun manga trovato per “${searchState.q.trim()}”. Prova con il titolo originale o inglese.`; box.innerHTML = ''; return; }
   st.textContent = `${res.length} ${res.length === 1 ? 'risultato' : 'risultati'}`;
@@ -851,6 +855,403 @@ function drawResults() {
     ensureInLib(s); save(); updateTopStat(); drawResults();
     toast(`${titleOf(s)} aggiunto alla libreria`, { label: 'Segna i volumi', run: () => (location.hash = `#/manga/${s.id}`) });
   }));
+}
+
+/* ============================================================
+   FOTOCAMERA: codice a barre ISBN
+   Si inquadra il retro del volume; dal codice si ricava il volume e la serie, tu confermi e il volume è segnato.
+   1. memoria di questo dispositivo (cardinal-isbn) e memoria condivisa su Supabase (isbn_lookup): serie e volume già confermati;
+   2. altrimenti api/isbn (catalogo SBN, poi Open Library) dà numero del volume, autori e a volte il nome della serie,
+      e la serie si cerca prima nella tua libreria, poi su AniList (per titolo e per autore).
+   Il lettore è BarcodeDetector del browser; dove non c'è (iPhone, Windows) si carica da jsDelivr la versione in WebAssembly.
+   Le immagini della fotocamera restano sul dispositivo: esce solo il numero ISBN.
+   ============================================================ */
+const ISBN_KEY = 'cardinal-isbn';
+const BD_URL = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/ponyfill/+esm';
+const Q_STAFF = `query ($q: String) { Page(page: 1, perPage: 3) { staff(search: $q) { id name { full } staffMedia(type: MANGA, sort: POPULARITY_DESC, perPage: 15) { nodes { ${FIELDS} } } } } }`;
+
+const isbnOk = s => /^97[89]\d{10}$/.test(s) && (10 - ([...s.slice(0, 12)].reduce((a, d, i) => a + Number(d) * (i % 2 ? 3 : 1), 0) % 10)) % 10 === Number(s[12]);
+// codice scritto a mano: anche con trattini, spazi o nel vecchio formato a 10 cifre
+function isbnFrom(raw) {
+  const s = String(raw || '').toUpperCase().replace(/[^\dX]/g, '');
+  if (s.length === 10 && /^\d{9}[\dX]$/.test(s)) {
+    const b = '978' + s.slice(0, 9);
+    const c = (10 - ([...b].reduce((a, d, i) => a + Number(d) * (i % 2 ? 3 : 1), 0) % 10)) % 10;
+    return b + c;
+  }
+  return isbnOk(s) ? s : null;
+}
+const isbnMem = () => readJSON(ISBN_KEY) || {};
+function isbnRemember(isbn, id, v) {
+  const m = isbnMem();
+  m[isbn] = { id: Number(id), v, at: Date.now() };
+  const keys = Object.keys(m);
+  if (keys.length > 2000) keys.sort((a, b) => m[a].at - m[b].at).slice(0, keys.length - 2000).forEach(k => delete m[k]);
+  try { localStorage.setItem(ISBN_KEY, JSON.stringify(m)); } catch {}
+}
+
+// confronto di titoli e nomi senza accenti, maiuscole e punteggiatura ("Hyuuga" = "Hyuga")
+const fold = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/([ou])u/g, '$1').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const sameName = (a, b) => {
+  const A = fold(a).split(' ').filter(Boolean), B = fold(b).split(' ').filter(Boolean);
+  return A.length > 0 && B.length > 0 && (A.every(x => B.includes(x)) || B.every(x => A.includes(x)));
+};
+const titleKeys = s => [s.titleRomaji, s.titleEnglish, s.titleNative, itOf(s.id)?.page?.replace(/\s*\(.*\)$/, '')].filter(Boolean).map(fold);
+const titleMatch = (s, t) => { const f = fold(t); return f.length >= 2 && titleKeys(s).some(k => k === f || (f.length >= 4 && k.length >= 4 && (k.startsWith(f) || f.startsWith(k)))); };
+
+async function seriesById(id) {
+  if (DB.series[id]) return DB.series[id];
+  const hit = aniGet('detail', id);
+  if (hit) return fromMedia(hit.data.Media);
+  const { data } = await aniQuery('detail', id, Q_DETAIL, { id });
+  return fromMedia(data.Media);
+}
+
+// Le serie che potrebbero essere quella del volume, la più probabile per prima.
+async function isbnCandidates(info) {
+  const lib = Object.values(DB.series);
+  const out = new Map();
+  const add = (s, why) => { if (s && !out.has(s.id)) out.set(s.id, { s, why }); };
+  if (info.series) lib.filter(s => titleMatch(s, info.series)).forEach(s => add(s, 'title'));
+  lib.filter(s => s.authors?.some(a => info.authors?.some(b => sameName(a, b)))).forEach(s => add(s, 'author'));
+  if (out.size) return [...out.values()];
+  // niente nella libreria: AniList, per titolo e per autore (passando dalla cache, AniList concede poche richieste)
+  const tasks = [];
+  if (info.series && !/^\d+$/.test(info.series)) tasks.push(aniQuery('search', info.series, Q_SEARCH, { q: info.series }).then(({ data }) => ({ kind: 'title', list: data.Page.media.map(fromMedia) })));
+  for (const name of (info.authors || []).slice(0, 2)) {
+    tasks.push(aniQuery('search', `staff:${name}`, Q_STAFF, { q: name }).then(({ data }) => {
+      const st = data.Page.staff.find(x => sameName(x.name.full, name)) || null;
+      return { kind: 'author', list: (st?.staffMedia?.nodes || []).map(fromMedia) };
+    }));
+  }
+  const res = (await Promise.allSettled(tasks)).filter(r => r.status === 'fulfilled').map(r => r.value);
+  if (!res.length && tasks.length) throw new Error('AniList non risponde: scegli tu la serie qui sotto.');
+  const byTitle = res.filter(r => r.kind === 'title').flatMap(r => r.list);
+  const byAuthor = res.filter(r => r.kind === 'author').flatMap(r => r.list);
+  const authorIds = new Set(byAuthor.map(s => s.id));
+  // in libreria ma senza autori salvati: l'autore su AniList la ritrova
+  lib.filter(s => authorIds.has(s.id)).forEach(s => add(s, 'author'));
+  // titolo e autore insieme valgono più di uno solo
+  byTitle.filter(s => authorIds.has(s.id)).forEach(s => add(s, 'both'));
+  byTitle.filter(s => titleMatch(s, info.series)).slice(0, 2).forEach(s => add(s, 'title'));
+  byAuthor.filter(s => s.format !== 'NOVEL').forEach(s => add(s, 'author'));
+  byTitle.slice(0, 3).forEach(s => add(s, 'title'));
+  return [...out.values()].slice(0, 8);
+}
+
+// { isbn, from: 'memory'|'shared'|'catalog', info, volume, cands: [{ s, why }] }
+async function isbnIdentify(isbn) {
+  const mem = isbnMem()[isbn];
+  const known = mem ? { ...mem, from: 'memory' } : await Sync?.isbnLookup?.(isbn).then(r => r && { id: r.id, v: r.volume, from: 'shared' });
+  if (known) {
+    try { return { isbn, from: known.from, info: null, volume: known.v, cands: [{ s: await seriesById(known.id), why: known.from }] }; } catch {}
+  }
+  let info;
+  try {
+    const r = await fetch(`api/isbn?isbn=${isbn}`);
+    if (!r.ok && r.status !== 404) throw new Error();
+    info = await r.json();
+  } catch { throw new Error(navigator.onLine ? 'Non riesco a raggiungere il catalogo. Riprova tra poco.' : 'Senza connessione posso riconoscere solo i volumi già scansionati.'); }
+  if (!info.found) return { isbn, from: 'catalog', info: null, volume: null, cands: [] };
+  let cands = [], error = null;
+  try { cands = await isbnCandidates(info); } catch (e) { error = e.message; }
+  return { isbn, from: 'catalog', info, volume: info.volume, cands, error };
+}
+
+let scan = null;
+let bdLoad = null;
+async function barcodeDetector() {
+  const formats = ['ean_13'];
+  try {
+    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('ean_13')) return new BarcodeDetector({ formats });
+  } catch {}
+  bdLoad ||= import(BD_URL).catch(e => { bdLoad = null; throw e; });
+  const mod = await bdLoad;
+  return new mod.BarcodeDetector({ formats });
+}
+
+function openScanner(from) {
+  if (scan) return;
+  const ov = document.createElement('div');
+  ov.className = 'scan-view';
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'scan-h');
+  ov.innerHTML = `
+    <div class="scan-box">
+      <header class="scan-top">
+        <h2 id="scan-h">Aggiungi con la fotocamera</h2>
+        <button type="button" class="cv-x" id="scan-x" aria-label="Chiudi">${ICON.close}</button>
+      </header>
+      <div class="scan-cam" id="scan-cam">
+        <video id="scan-video" playsinline muted autoplay></video>
+        <div class="scan-frame" aria-hidden="true"><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span><i class="scan-line"></i></div>
+        <p class="scan-cam-msg" id="scan-cam-msg"></p>
+      </div>
+      <p class="status mono scan-status" id="scan-status" role="status"></p>
+      <div id="scan-result"></div>
+      <form class="scan-manual" id="scan-manual" novalidate>
+        <label for="scan-isbn">Oppure scrivi il codice ISBN</label>
+        <div class="row">
+          <input class="field mono" id="scan-isbn" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="978…">
+          <button class="btn" type="submit">Cerca</button>
+        </div>
+      </form>
+      <div id="scan-done"></div>
+      <p class="scan-credit">Volumi riconosciuti con il catalogo delle biblioteche italiane (SBN) e Open Library. Le immagini della fotocamera restano sul tuo dispositivo.</p>
+    </div>`;
+  document.body.append(ov);
+  document.body.classList.add('scan-on');
+  requestAnimationFrame(() => ov.classList.add('on'));
+  scan = { ov, from, stream: null, detector: null, timer: null, paused: false, last: null, lastAt: 0, cur: null, done: [], seq: 0 };
+
+  const onKey = e => { if (e.key === 'Escape' && !e.target.closest?.('input')) closeScanner(); };
+  const onVis = () => { if (!scan) return; if (document.hidden) stopCamera(); else startCamera(); };
+  scan.cleanup = () => { removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); };
+  addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', onVis);
+  $('#scan-x', ov).addEventListener('click', closeScanner);
+  $('#scan-manual', ov).addEventListener('submit', e => {
+    e.preventDefault();
+    const isbn = isbnFrom($('#scan-isbn').value);
+    if (!isbn) { scanStatus('Questo non è un codice ISBN valido: sono 13 cifre e iniziano con 978 o 979.', true); $('#scan-isbn').focus(); return; }
+    $('#scan-isbn').value = '';
+    onIsbn(isbn);
+  });
+  scanStatus('Inquadra il codice a barre sul retro del volume.');
+  drawScanDone();
+  $('#scan-x', ov).focus({ preventScroll: true });
+  startCamera();
+}
+
+function closeScanner() {
+  if (!scan) return;
+  const { ov, from, done, cleanup } = scan;
+  stopCamera(); cleanup();
+  scan = null;
+  document.body.classList.remove('scan-on');
+  ov.classList.remove('on');
+  setTimeout(() => ov.remove(), MOTION ? 200 : 0);
+  if (done.length && $('#results')) drawResults();
+  from?.focus?.({ preventScroll: true });
+}
+
+const scanStatus = (msg, err) => { const st = scan && $('#scan-status', scan.ov); if (st) { st.textContent = msg; st.classList.toggle('err', !!err); } };
+const camMsg = msg => {
+  if (!scan) return;
+  $('#scan-cam-msg', scan.ov).textContent = msg || '';
+  scan.ov.querySelector('.scan-cam').classList.toggle('off', !!msg);
+};
+
+async function startCamera() {
+  if (!scan || scan.stream) return;
+  const s = scan;
+  if (!navigator.mediaDevices?.getUserMedia) { camMsg('Questo browser non può usare la fotocamera. Scrivi il codice qui sotto.'); return; }
+  camMsg('Accendo la fotocamera');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    if (scan !== s || document.hidden) { stream.getTracks().forEach(t => t.stop()); return; }
+    s.stream = stream;
+    const v = $('#scan-video', s.ov);
+    v.srcObject = stream;
+    await v.play().catch(() => {});
+  } catch (e) {
+    if (scan !== s) return;
+    camMsg(e?.name === 'NotAllowedError' || e?.name === 'SecurityError'
+      ? "Cardinal non ha il permesso di usare la fotocamera. Puoi darglielo dalle impostazioni del browser, oppure scrivere il codice qui sotto."
+      : e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError'
+        ? 'Non trovo una fotocamera. Scrivi il codice qui sotto.'
+        : 'Non riesco ad accendere la fotocamera. Scrivi il codice qui sotto.');
+    return;
+  }
+  if (!s.detector) {
+    camMsg('Preparo il lettore di codici');
+    try { s.detector = await barcodeDetector(); }
+    catch { if (scan === s) camMsg(navigator.onLine ? 'Non riesco a caricare il lettore di codici. Scrivi il codice qui sotto.' : 'Il lettore di codici serve scaricarlo una volta con la connessione. Intanto scrivi il codice qui sotto.'); return; }
+  }
+  if (scan !== s || !s.stream) return;
+  camMsg('');
+  detectLoop(s);
+}
+
+function stopCamera() {
+  if (!scan) return;
+  clearTimeout(scan.timer);
+  scan.stream?.getTracks().forEach(t => t.stop());
+  scan.stream = null;
+  const v = $('#scan-video', scan.ov); if (v) v.srcObject = null;
+}
+
+function detectLoop(s) {
+  clearTimeout(s.timer);
+  s.timer = setTimeout(async () => {
+    if (scan !== s || !s.stream) return;
+    const v = $('#scan-video', s.ov);
+    if (!s.paused && v.readyState >= 2) {
+      try {
+        const codes = await s.detector.detect(v);
+        const isbn = codes.map(c => String(c.rawValue || '')).find(isbnOk);
+        // lo stesso codice ancora inquadrato dopo averlo segnato non riparte subito
+        if (isbn && scan === s && !s.paused && (isbn !== s.last || Date.now() - s.lastAt > 8000)) {
+          navigator.vibrate?.(35);
+          onIsbn(isbn);
+        }
+      } catch {}
+    }
+    if (scan === s) detectLoop(s);
+  }, 220);
+}
+
+async function onIsbn(isbn) {
+  if (!scan) return;
+  const s = scan, seq = ++s.seq;
+  s.paused = true; s.last = isbn; s.lastAt = Date.now();
+  s.ov.classList.add('found');
+  scanStatus(`Cerco il volume ${isbn}`);
+  $('#scan-result', s.ov).innerHTML = `<div class="scan-card glass is-loading"><div class="sc-cv skeleton"></div><div class="sc-body"><p class="status mono"><span class="cur">interrogo il catalogo</span></p></div></div>`;
+  try {
+    const r = await isbnIdentify(isbn);
+    if (scan !== s || seq !== s.seq) return;
+    s.cur = { ...r, pick: r.cands[0]?.s || null, vol: r.volume || null, alt: false, q: r.info?.series && !/^\d+$/.test(r.info.series) ? r.info.series : '' };
+    drawScanCard();
+    // sul telefono la fotocamera occupa mezzo schermo: la scheda trovata deve vedersi
+    s.ov.querySelector('.scan-card')?.scrollIntoView({ block: 'nearest', behavior: MOTION ? 'smooth' : 'auto' });
+  } catch (e) {
+    if (scan !== s || seq !== s.seq) return;
+    s.cur = null;
+    $('#scan-result', s.ov).innerHTML = '';
+    scanStatus(e.message, true);
+    resumeScan(false);
+  }
+}
+
+function resumeScan(clear = true) {
+  if (!scan) return;
+  scan.paused = false; scan.lastAt = Date.now();
+  scan.ov.classList.remove('found');
+  if (clear) { scan.cur = null; $('#scan-result', scan.ov).innerHTML = ''; }
+}
+
+const SCAN_FROM = { memory: 'Lo avevi già scansionato', shared: 'Riconosciuto grazie agli altri utenti di Cardinal', catalog: 'Dal catalogo delle biblioteche' };
+
+function drawScanCard() {
+  const s = scan, c = s?.cur; if (!c) return;
+  const box = $('#scan-result', s.ov);
+  const p = c.pick;
+  const lib = p && DB.series[p.id];
+  const has = !!(lib && c.vol && lib.owned?.includes(c.vol));
+  const raw = c.info?.title && c.info.title !== c.info.series ? c.info.title : null;
+  const others = c.cands.filter(x => x.s.id !== p?.id);
+  scanStatus(p ? `${SCAN_FROM[c.from]}: controlla e conferma.` : c.info ? 'Ho trovato il volume ma non so di quale serie è: sceglila qui sotto.' : 'Non conosco questo codice: scegli tu serie e volume.', false);
+  box.innerHTML = `
+    <div class="scan-card glass">
+      <div class="sc-cv">${p?.thumb ? `<img src="${esc(p.thumb)}" alt="">` : ''}</div>
+      <div class="sc-body">
+        <p class="sc-isbn mono">ISBN ${esc(c.isbn)}${c.info?.publisher ? `, ${esc(c.info.publisher)}` : ''}</p>
+        <h3 class="sc-t">${p ? esc(titleOf(p)) : 'Serie da scegliere'}</h3>
+        ${raw || c.info?.authors?.length ? `<p class="sc-sub">${esc([raw ? `“${raw}”` : null, c.info?.authors?.join(', ')].filter(Boolean).join(', di '))}</p>` : ''}
+        <div class="sc-vol">
+          <label for="sc-n">Volume</label>
+          <button class="btn sc-step" type="button" data-step="-1" aria-label="Volume precedente">${ICON.minus}</button>
+          <input class="field mono sc-n" id="sc-n" type="number" min="1" max="999" inputmode="numeric" value="${c.vol ?? ''}" placeholder="?">
+          <button class="btn sc-step" type="button" data-step="1" aria-label="Volume successivo">${ICON.plus}</button>
+        </div>
+        <p class="sc-state">${!p ? '' : !c.vol ? 'Non ho trovato il numero del volume: scrivilo tu.' : has ? `Il volume ${c.vol} è già nella tua libreria.` : lib ? `Lo segno tra i tuoi volumi di questa serie.` : 'La serie non è ancora nella tua libreria: la aggiungo.'}</p>
+        <div class="row sc-acts">
+          <button class="btn primary" type="button" id="sc-ok" ${p && c.vol ? '' : 'disabled'}>${ICON.check}${has ? 'Va bene così' : c.vol ? `Segna il volume ${c.vol}` : 'Segna il volume'}</button>
+          <button class="btn ghost" type="button" id="sc-skip">Salta</button>
+        </div>
+      </div>
+      <div class="sc-alt">
+        ${p && !c.alt ? `<button class="btn ghost sc-other" type="button" id="sc-other">Non è questa serie?</button>` : `
+          ${others.length ? `<p class="sc-alt-h">${p ? 'Altre serie possibili' : 'Forse è una di queste'}</p><div class="sc-cands">${others.map(x => candHTML(x.s)).join('')}</div>` : ''}
+          <form class="sc-find" id="sc-find" role="search">
+            <label for="sc-q">${others.length ? 'Oppure cerca la serie' : 'Cerca la serie'}</label>
+            <div class="row"><input class="field" id="sc-q" type="search" autocomplete="off" spellcheck="false" placeholder="titolo del manga" value="${esc(c.q)}"><button class="btn" type="submit">Cerca</button></div>
+          </form>
+          <div class="sc-cands" id="sc-found"></div>`}
+        ${c.error ? `<p class="status err">${esc(c.error)}</p>` : ''}
+      </div>
+    </div>`;
+
+  const n = $('#sc-n', box);
+  // mentre scrivi il numero cambia solo il pulsante (ridisegnare farebbe perdere il tocco su "Segna")
+  n.addEventListener('input', () => {
+    const v = parseInt(n.value, 10); c.vol = v > 0 && v < 1000 ? v : null;
+    const ok = $('#sc-ok', box), have = !!(c.vol && DB.series[p?.id]?.owned?.includes(c.vol));
+    ok.disabled = !(p && c.vol);
+    ok.innerHTML = `${ICON.check}${have ? 'Va bene così' : c.vol ? `Segna il volume ${c.vol}` : 'Segna il volume'}`;
+    $('.sc-state', box).textContent = !p ? '' : !c.vol ? 'Scrivi il numero del volume.' : have ? `Il volume ${c.vol} è già nella tua libreria.` : DB.series[p.id] ? 'Lo segno tra i tuoi volumi di questa serie.' : 'La serie non è ancora nella tua libreria: la aggiungo.';
+  });
+  n.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); confirmScan(); } });
+  $$('[data-step]', box).forEach(b => b.addEventListener('click', () => { c.vol = Math.min(999, Math.max(1, (c.vol || 0) + Number(b.dataset.step))); drawScanCard(); $(`[data-step="${b.dataset.step}"]`, box)?.focus(); }));
+  $('#sc-ok', box).addEventListener('click', confirmScan);
+  $('#sc-skip', box).addEventListener('click', () => { resumeScan(); scanStatus('Inquadra il prossimo volume.'); });
+  $('#sc-other', box)?.addEventListener('click', () => { c.alt = true; drawScanCard(); (others.length ? box.querySelector('[data-pick]') : $('#sc-q', box))?.focus(); });
+  const bindPicks = root => $$('[data-pick]', root).forEach(b => b.addEventListener('click', () => {
+    const id = Number(b.dataset.pick);
+    const hit = c.cands.find(x => x.s.id === id)?.s || c.found?.find(x => x.id === id);
+    if (!hit) return;
+    if (!c.cands.some(x => x.s.id === id)) c.cands.unshift({ s: hit, why: 'manual' });
+    c.pick = hit; c.alt = false; c.manual = true;
+    drawScanCard(); $('#sc-ok', box)?.focus?.();
+  }));
+  bindPicks(box);
+  const find = $('#sc-find', box);
+  if (find) {
+    const run = async () => {
+      const q = $('#sc-q', box).value.trim(); c.q = q;
+      const out = $('#sc-found', box);
+      if (q.length < 2) { out.innerHTML = ''; return; }
+      out.innerHTML = '<p class="status mono"><span class="cur">cerco su AniList</span></p>';
+      try {
+        const { data } = await aniQuery('search', q, Q_SEARCH, { q });
+        if (scan?.cur !== c) return;
+        c.found = data.Page.media.map(fromMedia).slice(0, 8);
+        out.innerHTML = c.found.length ? c.found.map(candHTML).join('') : `<p class="status">Nessun manga trovato per “${esc(q)}”.</p>`;
+        bindPicks(out);
+      } catch (e) { if (scan?.cur === c) out.innerHTML = `<p class="status err">${esc(e.message)}</p>`; }
+    };
+    find.addEventListener('submit', e => { e.preventDefault(); run(); });
+    if (c.q && !p) run();
+  }
+}
+
+function candHTML(s) {
+  const lib = DB.series[s.id];
+  const meta = lib ? `in libreria, ${lib.owned.length} ${volWord(lib.owned.length)}` : [s.year, FORMAT[s.format] && s.format !== 'MANGA' ? FORMAT[s.format] : null].filter(Boolean).join(', ');
+  return `<button type="button" class="sc-cand" data-pick="${s.id}">
+    <span class="sc-cand-cv">${s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy">` : ''}</span>
+    <span class="sc-cand-t">${esc(titleOf(s))}<small>${esc(meta)}</small></span>
+  </button>`;
+}
+
+function confirmScan() {
+  const s = scan, c = s?.cur; if (!c?.pick || !c.vol) return;
+  const p = c.pick, id = p.id, v = c.vol;
+  const before = medalOf(DB.series[id]);
+  const added = ensureInLib(p);
+  const owned = DB.series[id].owned || [];
+  const has = owned.includes(v);
+  if (!has) setVols(id, 'owned', [...owned, v]);
+  else if (added) { save(); updateTopStat(); }
+  const after = medalOf(DB.series[id]);
+  if (after && (RANK[after] || 0) > (RANK[before] || 0)) announceMedal(DB.series[id], after);
+  // ricordato qui e, se confermato da te (o scelto a mano), anche per gli altri
+  isbnRemember(c.isbn, id, v);
+  if (c.from === 'catalog' || c.manual || v !== c.volume) Sync?.isbnConfirm?.(c.isbn, id, v);
+  if (!has) s.done.unshift({ id, v, t: titleOf(DB.series[id]) });
+  drawScanDone();
+  resumeScan();
+  scanStatus(has ? 'Già in libreria. Inquadra il prossimo volume.' : `Volume ${v} di ${titleOf(DB.series[id])} segnato${added ? ', serie aggiunta alla libreria' : ''}. Inquadra il prossimo.`);
+}
+
+function drawScanDone() {
+  if (!scan) return;
+  const d = scan.done, box = $('#scan-done', scan.ov);
+  box.innerHTML = d.length ? `<div class="scan-done">
+      <p class="sc-alt-h">Segnati adesso: <b class="mono">${d.length}</b></p>
+      <ul>${d.map(x => `<li><a href="#/manga/${x.id}" data-go>${esc(x.t)}</a><span class="mono">${x.v}</span></li>`).join('')}</ul>
+    </div>` : '';
+  $$('[data-go]', box).forEach(a => a.addEventListener('click', () => closeScanner()));
 }
 
 /* ============================================================

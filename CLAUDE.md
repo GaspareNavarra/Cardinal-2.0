@@ -22,6 +22,8 @@ Statica, senza build e senza npm. ES module vanilla.
 | `fonts.css`, `fonts/` | Chakra Petch e JetBrains Mono serviti da Cardinal (solo latin e latin-ext), niente Google Fonts: privacy e offline |
 | `og.png`, `brand/og.html` | Immagine di anteprima dei link (1200×630) e il suo sorgente: si rigenera fotografando `brand/og.html` con Chrome. `brand/` non va online (`.vercelignore`) |
 | `supabase/003_delete_account.sql` | Funzione `delete_my_account()` per "Elimina account" (anche in fondo a `schema.sql`) |
+| `supabase/004_isbn.sql` | Memoria condivisa dei codici ISBN: tabella `isbn_votes` e funzione `isbn_lookup()` (anche in fondo a `schema.sql`) |
+| `api/isbn.js` | Dal codice ISBN: numero del volume, autori, a volte nome della serie (catalogo OPAC SBN, poi Open Library) |
 
 ### ⚠️ Regola
 **A ogni modifica dei file dell'app, incrementa `CACHE` in `sw.js`** (`cardinal-v1` → `v2`…).
@@ -92,6 +94,13 @@ Statica, senza build e senza npm. ES module vanilla.
 - **Medaglie per serie** (idea dell'utente): **Oro** = hai tutti i volumi pubblicati, **Platino** = li hai tutti e li hai letti tutti (`medalOf()`). Simboli Au e Pt. Senza totale noto niente medaglia. Si vedono sull'etichetta della mensola, nella pagina della serie (`medalLine()`, con quanto manca) e nel profilo.
 - **Obiettivi** (`ACHIEVEMENTS`, 18): volumi posseduti, serie, volumi letti, serie senza buchi, serie lunghe, ori, primo platino. Sbloccati in `DB.settings.achievements = { id: ms }` e non si perdono togliendo volumi. Si controllano a ogni `save()` (`checkAchievements()`).
 - Gli avvisi speciali (medaglie e obiettivi, `special()`) si mettono in fila e i messaggi normali aspettano che finiscano. La medaglia di una serie si annuncia prima degli obiettivi che sblocca.
+
+## Fotocamera (codice a barre ISBN)
+- Pulsante "Scansiona" nella barra di Cerca → `openScanner()`: riquadro a tutto schermo con fotocamera, scheda del volume trovato, codice scritto a mano (anche ISBN-10), elenco dei volumi segnati in quella sessione.
+- Lettore: `BarcodeDetector` del browser se legge EAN-13, altrimenti (iPhone, Windows) `barcode-detector` in WebAssembly da jsDelivr (`BD_URL`, il file .wasm da fastly.jsdelivr.net; il service worker li tiene per l'offline). Si legge un fotogramma ogni 220 ms; lo stesso codice non riparte prima di 8 s.
+- Riconoscimento (`isbnIdentify`): memoria del dispositivo `cardinal-isbn` → memoria condivisa (`Sync.isbnLookup`, rpc `isbn_lookup`) → `api/isbn` (OPAC SBN, poi Open Library). SBN di solito dà solo "10: Cuore di cane / Tatsuki Fujimoto": la serie la trova `isbnCandidates()`, prima nella libreria (titolo, autori) poi su AniList per titolo e per autore (`Q_STAFF`, passando da `aniQuery`). L'utente conferma sempre; "Non è questa serie?" mostra le altre e una ricerca.
+- Alla conferma: volume segnato (con medaglie), codice ricordato in locale e, se viene dal catalogo o è stato corretto, mandato a `isbn_votes` (`Sync.isbnConfirm`). Ognuno vede solo le sue righe; `isbn_lookup` restituisce la risposta più confermata senza dire chi.
+- OPAC SBN: è l'indirizzo usato dalla loro app (`opacmobilegw/search.json?isbn=`), non un'API documentata. Scelta dell'utente: usarlo lo stesso, con poche richieste (Vercel tiene le risposte 30 giorni) e citandolo. Se smette di funzionare resta Open Library.
 
 ## Idee non ancora fatte
 - Wishlist dei volumi da comprare / prezzi.
