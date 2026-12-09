@@ -48,7 +48,7 @@
 
 * { box-sizing: border-box; }
 /* niente rimbalzo della pagina: sul telefono, scorrendo veloce fino in cima, la testata veniva trascinata giù e poi tornava */
-html { -webkit-text-size-adjust: 100%; scrollbar-width: none; overscroll-behavior-y: none; }
+html { -webkit-text-size-adjust: 100%; scrollbar-width: none; overscroll-behavior-y: none; background: var(--void); }
 html::-webkit-scrollbar { display: none; }
 
 body {
@@ -133,12 +133,13 @@ body.scan::after {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
   padding: calc(env(safe-area-inset-top, 0px) + 14px) var(--pad) 14px;
   border-bottom: 1px solid var(--edge-soft);
+  /* piena: Safari su iPhone (iOS 26) allunga il colore di una testata piena sotto la barra dell'ora;
+     con una testata trasparente lì si vedeva la pagina scorrere sopra la testata */
+  background-color: var(--void);
 }
-/* sfocatura su uno strato a parte: un backdrop-filter sulla testata bloccherebbe la nav fissa in basso su mobile */
 .top::before {
   content: ""; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(to bottom, rgba(10,11,26,.9), rgba(10,11,26,.55));
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--accent) 4%, transparent));
 }
 
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--accent); justify-self: start; }
@@ -151,9 +152,13 @@ body.scan::after {
 
 .nav {
   display: flex; gap: 4px; padding: 4px;
+  border: 1px solid var(--edge); border-radius: 999px;
+}
+/* vetro su uno strato a parte: con il backdrop-filter sul menu, Safari su iPhone perdeva icone e scritte scorrendo */
+.nav::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background: var(--panel);
   -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur));
-  border: 1px solid var(--edge); border-radius: 999px;
 }
 .nav a {
   display: inline-flex; align-items: center; gap: 8px;
@@ -623,9 +628,9 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
   .nav {
     position: fixed; left: 50%; transform: translateX(-50%);
     bottom: calc(14px + var(--safe-b)); z-index: 30;
-    background: var(--panel-strong);
     box-shadow: 0 10px 40px rgba(0,0,0,.5);
   }
+  .nav::before { background: var(--panel-strong); }
   .nav a { flex-direction: column; gap: 2px; padding: 8px 18px; font-size: 11px; }
   .top-right { grid-column: 2; }
   .d-hero { grid-template-columns: 1fr; }
@@ -1022,8 +1027,6 @@ html.vt-on .nav { view-transition-name: nav; }
 ::view-transition-group(top), ::view-transition-group(nav) { animation: none; z-index: 10; }
 ::view-transition-old(top), ::view-transition-old(nav) { display: none; }
 ::view-transition-new(top), ::view-transition-new(nav) { animation: none; }
-/* nell'animazione la testata non può sfocare quello che ha sotto: diventa quasi piena per non far vedere le pagine */
-html.vt-on .top::before { background: linear-gradient(to bottom, rgba(10,11,26,.97), rgba(10,11,26,.9)); }
 /* la libreria messa da parte mentre è aperta una scheda (keepLibrary in app.js): invisibile, alta zero,
    ma con stile e impaginazione conservati; la larghezza resta la stessa, così al ritorno non si reimpagina */
 html.vt-on main.kept, main.kept { view-transition-name: none; content-visibility: hidden; contain-intrinsic-size: auto 0px; padding-top: 0; padding-bottom: 0; }
