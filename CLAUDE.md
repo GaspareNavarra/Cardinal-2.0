@@ -24,6 +24,7 @@ Statica, senza build e senza npm. ES module vanilla.
 | `supabase/003_delete_account.sql` | Funzione `delete_my_account()` per "Elimina account" (anche in fondo a `schema.sql`) |
 | `supabase/004_isbn.sql` | Memoria condivisa dei codici ISBN: tabella `isbn_votes` e funzione `isbn_lookup()` (anche in fondo a `schema.sql`) |
 | `supabase/005_lists.sql` | Tabella `user_lists` delle liste con nome (anche in fondo a `schema.sql`) |
+| `supabase/006_shares.sql` | Link pubblici: tabella `shares` e funzione `shared_get()` per chi apre il link (dopo la 005; anche in fondo a `schema.sql`) |
 | `api/isbn.js` | Dal codice ISBN: numero del volume, autori, a volte nome della serie (catalogo OPAC SBN, poi Open Library) |
 
 ### ⚠️ Regola
@@ -108,8 +109,11 @@ Statica, senza build e senza npm. ES module vanilla.
 - Voce "Liste" nel menu. **Volumi mancanti** (`#/liste/mancanti`): calcolata dalla libreria, solo serie con totale noto (le altre elencate a parte).
 - **Liste con nome** (`DB.lists = { id: { id, name, items: [{ id, titoli, thumb, color, vols: [n] | null, addedAt }], createdAt, updatedAt } }`, `vols: null` = tutta la serie). Titolo e copertina sono copiati nella voce, così si vedono anche serie fuori dalla libreria; se la serie è in libreria vincono i suoi dati (`itemSeries`).
 - Ogni modifica passa da `touchList(id)`, ogni eliminazione da `buryList(id)` (lapidi in `DB.listsDeleted`), poi `save()`. Online in `user_lists` (`syncLists` in `sync.js`, vince la più recente; se la tabella manca il resto della sincronizzazione va avanti).
-- Si aggiunge dalla scheda di una serie ("Aggiungi a una lista", `openListDialog`: tutta la serie o alcuni volumi, già scritti quelli che mancano). "Copia come testo" e "Invia" (`navigator.share`) per mandarla a qualcuno.
-- In arrivo: link pubblici in sola lettura (mancanti, liste, libreria intera).
+- Si aggiunge dalla scheda di una serie ("Aggiungi a una lista", `openListDialog`: tutta la serie o alcuni volumi, già scritti quelli che mancano). Due pulsanti (scelta dell'utente: niente pulsante a parte per il link): **Copia** = la lista come testo, **Invia** = il link pubblico.
+- **Link pubblici in sola lettura** (scelta dell'utente: "link pubblico + testo"): volumi mancanti, ogni lista e la libreria intera ("Condividi la libreria" nella home delle liste). "Invia" → `openShareDialog`: se il link non c'è lo crea subito senza chiedere, poi Copia link, Invia (`navigator.share`), Apri, Revoca (due tocchi; dopo, "Crea un link nuovo"). Un link per cosa (indice unico su `user_id, kind, list_id`).
+  - Tabella `shares` (`supabase/006_shares.sql`): `token` casuale da 128 bit in base64url, `kind` (`missing`/`library`/`list`), `list_id`, `data` = copia di quello che si vede (`shareData()`: titoli, copertine, colori, volumi, nome utente, tag, immagine; mai l'email). RLS: solo il proprietario. Chi apre il link passa da `shared_get(token)` (security definer, anche `anon`), che nasconde le liste con la lapide in `user_lists`.
+  - La fonte è il server: `DB.shares` (`'missing' | 'library' | 'list:<id>'` → token) si rifà a ogni sincronizzazione (`syncShares`, passo 5, solo se le liste si sono sincronizzate). La copia si ricarica quando cambia la sua impronta (`DB.shareSig`). Il link di una lista eliminata si cancella dopo 60 s (tempo per "Annulla").
+  - Pagina `#/s/<token>` (`renderShared`, in `GUEST`): senza account niente testata e menu, intestazione come il benvenuto e invito a creare un account; da dentro resta il menu e le serie aprono la scheda. Libreria con gli stessi scaffali (`spinesHTML`/`runStyle`), mancanti e liste come righe; Copia e Invia anche lì (Invia manda l'indirizzo della pagina).
 
 ## Idee non ancora fatte
 - Wishlist dei volumi da comprare / prezzi.

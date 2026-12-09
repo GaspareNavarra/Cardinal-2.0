@@ -277,6 +277,97 @@ async function syncLists(uid) {
   return changed;
 }
 
+/* ---------------- Link pubblici (supabase/006_shares.sql) ----------------
+   Un link = una riga di shares con un codice casuale e la copia di quello che si vede.
+   La fonte è il server (come il tag): DB.shares è solo la copia locale, { chiave: { token, kind, listId } }
+   con chiave 'missing', 'library' o 'list:<id>'. A ogni salvataggio online la copia si rifà e, se è
+   cambiata (DB.shareSig, impronta per token), si ricarica. */
+const shareKey = (kind, listId) => (kind === 'list' ? `list:${listId}` : kind);
+// impronta a 53 bit del testo (cyrb53): basta a capire se la copia è cambiata
+function sig(str) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + ':' + str.length;
+}
+const newToken = () => { const b = new Uint8Array(16); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+function shareError(e) {
+  const m = `${e?.code || ''} ${e?.message || e || ''}`;
+  if (/42P01|PGRST205|PGRST202|does not exist|schema cache|shared_get/i.test(m)) return 'I link pubblici non sono ancora attivi sul server (manca supabase/006_shares.sql).';
+  if (/too large|octet_length|check constraint/i.test(m)) return 'Troppi dati per un link: la libreria è enorme.';
+  return describe(e);
+}
+
+export async function createShare(kind, listId, data) {
+  if (!sb || !session) throw new Error('Devi aver fatto l\'accesso.');
+  if (!navigator.onLine) throw new Error('Per creare il link serve la connessione.');
+  const DB = app.db(), body = JSON.stringify(data);
+  const row = { token: newToken(), user_id: session.user.id, kind, list_id: kind === 'list' ? listId : null, data, updated_at: Date.now() };
+  let { error } = await sb.from('shares').insert(row);
+  if (error?.code === '23505') {
+    // c'era già (creato da un altro dispositivo): si usa quello, con la copia di adesso
+    let q = sb.from('shares').select('token').eq('kind', kind);
+    q = kind === 'list' ? q.eq('list_id', listId) : q.is('list_id', null);
+    const { data: old, error: e2 } = await q.maybeSingle();
+    if (e2 || !old) throw new Error(shareError(e2 || error));
+    row.token = old.token;
+    ({ error } = await sb.from('shares').update({ data, updated_at: Date.now() }).eq('token', row.token));
+  }
+  if (error) throw new Error(shareError(error));
+  DB.shares ||= {}; DB.shareSig ||= {};
+  DB.shares[shareKey(kind, listId)] = { token: row.token, kind, listId: row.list_id };
+  DB.shareSig[row.token] = sig(body);
+  app.persist();
+  return row.token;
+}
+
+export async function deleteShare(token) {
+  if (!sb || !session) throw new Error('Devi aver fatto l\'accesso.');
+  if (!navigator.onLine) throw new Error('Per revocare il link serve la connessione.');
+  const { error } = await sb.from('shares').delete().eq('token', token);
+  if (error) throw new Error(shareError(error));
+  const DB = app.db();
+  for (const [k, s] of Object.entries(DB.shares || {})) if (s.token === token) delete DB.shares[k];
+  if (DB.shareSig) delete DB.shareSig[token];
+  app.persist();
+}
+
+// Lettura pubblica: funziona anche senza account. null = link inesistente o revocato.
+export async function getShared(token) {
+  if (!sb) throw new Error('Non riesco a raggiungere Cardinal. Controlla la connessione e riprova.');
+  const { data, error } = await sb.rpc('shared_get', { p_token: token });
+  if (error) throw new Error(/fetch|network|Failed/i.test(error.message || '') ? 'Non riesco a raggiungere Cardinal. Controlla la connessione e riprova.' : shareError(error));
+  return data || null;
+}
+
+async function syncShares() {
+  const DB = app.db();
+  const { data: rows, error } = await sb.from('shares').select('token, kind, list_id');
+  if (error) throw error;
+  const before = JSON.stringify(DB.shares || {});
+  const shares = {}, sigs = DB.shareSig || {};
+  for (const r of rows) {
+    if (r.kind === 'list' && !DB.lists[r.list_id]) {
+      // lista eliminata: il link va via (dopo un minuto, così "Annulla" fa in tempo a riportarla)
+      const gone = DB.listsDeleted[r.list_id];
+      if (gone && Date.now() - gone > 60000) { await sb.from('shares').delete().eq('token', r.token); delete sigs[r.token]; }
+      continue;
+    }
+    shares[shareKey(r.kind, r.list_id)] = { token: r.token, kind: r.kind, listId: r.list_id };
+    const data = app.shareData(r.kind, r.list_id);
+    if (!data) continue;
+    const s = sig(JSON.stringify(data));
+    if (sigs[r.token] === s) continue;
+    const { error: e } = await sb.from('shares').update({ data, updated_at: Date.now() }).eq('token', r.token);
+    if (e) throw e;
+    sigs[r.token] = s;
+  }
+  for (const t of Object.keys(sigs)) if (!rows.some(r => r.token === t)) delete sigs[t];
+  DB.shares = shares; DB.shareSig = sigs;
+  return JSON.stringify(shares) !== before;
+}
+
 async function run() {
   const uid = session.user.id;
   const startedAt = Date.now();
@@ -340,6 +431,15 @@ async function run() {
     if (DB.tag !== tag) { DB.tag = tag; changed = true; }
     state.tagError = null;
   } catch (e) { state.tagError = describe(e); }
+
+  // 5. link pubblici: si rifà la copia di quello che mostrano (dopo il tag, che ci va dentro).
+  // Se le liste non si sono sincronizzate non si tocca niente: una lista che manca non vuol dire eliminata.
+  if (!state.listsError) {
+    try {
+      if (await syncShares()) changed = true;
+      state.sharesError = null;
+    } catch (e) { state.sharesError = shareError(e); }
+  }
 
   DB.syncedAt = startedAt; // tutto quello modificato prima di questo momento ora è anche online
   app.persist();

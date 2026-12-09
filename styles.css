@@ -1406,5 +1406,41 @@ body.scan-on .toast { z-index: 80; }
   .lst-cv { width: 40px; }
   .nav a { padding: 8px 12px; }
 }
+/* link pubblico: pulsante "Condividi la libreria", finestra del link, pagina #/s/<codice> */
+button.lst-card { width: 100%; font: inherit; text-align: left; cursor: pointer; }
+.lst-share .lst-ico { align-items: center; justify-content: center; }
+.lst-share .lst-ico svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lst-share .lst-ico svg { width: 28px; height: 28px; color: var(--accent); }
+.sh-url { width: 100%; font-size: var(--t-sm); }
+.sh-acts { gap: 8px; }
+.sh-acts .btn svg, .sh-make svg { width: 18px; height: 18px; }
+.sh-lead { margin: 0; }
+.dl-in .sh-wait { margin: 6px 0; }
+.sh-off, .sh-make { justify-self: start; }
+.dl-in .hint { margin: 0; }
+
+.shared { display: grid; gap: 22px; margin-top: 18px; }
+.shared.guest { margin: 0 auto; max-width: 1280px; padding: calc(env(safe-area-inset-top, 0px) + 18px) 0 calc(var(--safe-b) + 24px); }
+.shared.guest .wl-top { margin-bottom: 8px; }
+.sh-wait { margin: 40px 0; }
+.sh-wait .cur::after, .sh-make .cur::after { content: "▍"; color: var(--accent); animation: blink .8s steps(1) infinite; margin-left: 2px; }
+.sh-head { display: grid; gap: 10px; min-width: 0; }
+.sh-head .h-title { overflow-wrap: anywhere; margin: 0; }
+.sh-head .sub { margin: 0; }
+.sh-who { display: flex; align-items: center; gap: 12px; }
+.sh-av {
+  flex: none; width: 46px; height: 46px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--accent) 22%, var(--void)); border: 1px solid var(--edge); font-weight: 600; font-size: var(--t-lg);
+}
+.sh-av img { width: 100%; height: 100%; object-fit: cover; }
+.sh-who small { display: block; color: var(--dim); font-size: var(--t-sm); }
+.sh-who b { font-weight: 600; font-size: var(--t-md); }
+.sh-who b .mono { color: var(--accent); margin-left: 2px; font-weight: 500; font-size: .9em; }
+.sh-top:not(.wide), .sh-body:not(.wide) { max-width: 860px; width: 100%; }
+.sh-cta { display: grid; justify-items: start; gap: 12px; padding: 18px 20px; max-width: 860px; }
+.sh-cta p { margin: 0; color: color-mix(in srgb, var(--ink) 85%, var(--dim)); }
+.sh-cta .row { gap: 10px; }
+.shared .lst-t { color: var(--ink); }
+
 /* i display qui sopra scavalcano l'attributo hidden: questi riquadri si aprono e chiudono con hidden */
 .lst-form[hidden], .lst-rename[hidden], .lst-edit[hidden], .dl-vols[hidden], .lists [hidden] { display: none; }

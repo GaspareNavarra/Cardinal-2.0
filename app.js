@@ -44,8 +44,8 @@ const LOOK_FIELDS = ['accent', 'glass', 'blur', 'depth', 'scan'];
 let UID = null;
 const keyFor = uid => `${KEY}:${uid}`;
 const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const normalize = d => (d && d.series ? { series: d.series, settings: { ...DEFAULTS, ...d.settings }, deleted: d.deleted || {}, settingsAt: d.settingsAt || 0, syncedAt: d.syncedAt || 0, tag: d.tag || null, lists: d.lists || {}, listsDeleted: d.listsDeleted || {} } : null);
-const blankDB = () => ({ series: {}, settings: { ...DEFAULTS, ...(readJSON(LOOK_KEY) || {}) }, deleted: {}, settingsAt: 0, lists: {}, listsDeleted: {} });
+const normalize = d => (d && d.series ? { series: d.series, settings: { ...DEFAULTS, ...d.settings }, deleted: d.deleted || {}, settingsAt: d.settingsAt || 0, syncedAt: d.syncedAt || 0, tag: d.tag || null, lists: d.lists || {}, listsDeleted: d.listsDeleted || {}, shares: d.shares || {}, shareSig: d.shareSig || {} } : null);
+const blankDB = () => ({ series: {}, settings: { ...DEFAULTS, ...(readJSON(LOOK_KEY) || {}) }, deleted: {}, settingsAt: 0, lists: {}, listsDeleted: {}, shares: {}, shareSig: {} });
 let DB = blankDB();
 
 function persist() {
@@ -427,6 +427,7 @@ const ICON = {
   share: '<svg viewBox="0 0 24 24"><path d="M12 15V3.5M8 7.5l4-4 4 4"/><path d="M8 11H6.5A1.5 1.5 0 0 0 5 12.5v7A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>',
   chev: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>',
   barcode: '<svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="M7.5 8v8M10.5 8v8M13 8v8M16.5 8v8"/></svg>',
   dir: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4.5 7.5 8 4l3.5 3.5"/><path d="M14 7h6M14 12h4.5M14 17h3"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
@@ -472,7 +473,7 @@ function restoreLibrary() {
 
 /* ---------------- Router ---------------- */
 // pagine che si vedono senza account
-const GUEST = ['accesso', 'benvenuto'];
+const GUEST = ['accesso', 'benvenuto', 's']; // s = link pubblico di una lista o di una libreria
 // questo dispositivo ha già avuto un account: niente benvenuto, si va all'accesso
 const knownHere = () => { try { return !!(localStorage.getItem('cardinal-known') || localStorage.getItem(LOOK_KEY)); } catch { return false; } };
 let navCount = 0;
@@ -482,13 +483,14 @@ function route() {
   if (!signedIn() && !GUEST.includes(a)) { a = knownHere() ? 'accesso' : 'benvenuto'; b = undefined; history.replaceState(history.state, '', `#/${a}`); }
   if (signedIn() && a === 'accesso') { history.replaceState(null, '', '#/profilo'); a = 'profilo'; }
   if (signedIn() && a === 'benvenuto') { history.replaceState(null, '', '#/'); a = ''; }
-  const next = a === 'manga' && b ? 'manga' : ['cerca', 'liste', 'sistema', 'accesso', 'profilo', 'benvenuto'].includes(a) ? a : 'lib';
+  const next = a === 'manga' && b ? 'manga' : ['cerca', 'liste', 'sistema', 'accesso', 'profilo', 'benvenuto', 's'].includes(a) ? a : 'lib';
   if (page === 'lib' && next === 'manga' && !libUI.filter && $('#shelves .run', view)) keepLibrary();
   else if (next !== 'lib' && next !== 'manga') dropKept();
   page = next;
   $$('.nav a').forEach(l => l.toggleAttribute('aria-current', l.dataset.nav === (a === 'manga' ? '' : a)));
   $$('.nav a').forEach(l => l.hasAttribute('aria-current') && l.setAttribute('aria-current', 'page'));
-  document.body.classList.toggle('auth-page', GUEST.includes(a)); // prima di misurare: sulla pagina di accesso il menu è nascosto
+  const bare = GUEST.includes(a) && !(a === 's' && signedIn()); // un link pubblico aperto da dentro tiene testata e menu
+  document.body.classList.toggle('auth-page', bare); // prima di misurare: sulla pagina di accesso il menu è nascosto
   moveNavMark(); // prima di costruire la pagina: misurare il menu dopo costringerebbe a impaginare tutta la pagina nuova
   if (next !== 'lib') libUI.filter = ''; // il filtro per titolo non si ricorda mai
   if (a === 'cerca') renderSearch();
@@ -498,8 +500,9 @@ function route() {
   else if (a === 'accesso') renderAuth();
   else if (a === 'benvenuto') renderWelcome();
   else if (a === 'profilo') renderProfile();
+  else if (a === 's') renderShared(b);
   else renderLibrary();
-  document.body.classList.toggle('auth-page', GUEST.includes(a));
+  document.body.classList.toggle('auth-page', bare);
   navCount++;
 }
 
@@ -2230,6 +2233,7 @@ function onRemoteChange() {
   else if (h.startsWith('#/manga/') && detail) drawDetail();
   else if (h.startsWith('#/sistema')) renderSettings();
   else if (h.startsWith('#/liste')) { if (!listEditing()) renderLists(h.split('/')[2]); }
+  else if (h.startsWith('#/s/')) return; // link pubblico: mostra la copia online, non la libreria
   else if (!h.startsWith('#/cerca')) renderLibrary();
 }
 
@@ -2287,13 +2291,11 @@ async function copyText(text) {
   ta.remove();
   toast(ok ? 'Lista copiata: incollala dove vuoi' : 'Il browser non mi lascia copiare il testo.');
 }
-async function shareText(title, text) {
-  try { await navigator.share({ title, text }); } catch (e) { if (e?.name !== 'AbortError') copyText(text); }
-}
-const textTools = () => `<button class="btn" type="button" id="lst-copy">${ICON.copy}Copia come testo</button>${navigator.share ? `<button class="btn" type="button" id="lst-send">${ICON.share}Invia</button>` : ''}`;
-function bindTextTools(title, textOf) {
+// Copia = la lista come testo; Invia = il link pubblico (send riceve il pulsante toccato)
+const textTools = () => `<button class="btn" type="button" id="lst-copy">${ICON.copy}Copia</button><button class="btn" type="button" id="lst-send">${ICON.share}Invia</button>`;
+function bindTextTools(textOf, send) {
   $('#lst-copy', view)?.addEventListener('click', () => copyText(textOf()));
-  $('#lst-send', view)?.addEventListener('click', () => shareText(title, textOf()));
+  $('#lst-send', view)?.addEventListener('click', e => send(e.currentTarget));
 }
 
 function renderLists(b) {
@@ -2318,6 +2320,11 @@ function renderListsHome() {
         <span class="lst-main"><b>Volumi mancanti</b><small>${md.vols ? `${md.vols} ${volWord(md.vols)} in ${md.rows.length} serie` : none ? 'La libreria è vuota' : 'Non ti manca niente'}</small></span>
         <span class="lst-go" aria-hidden="true">${ICON.chev}</span>
       </a>
+      ${none ? '' : `<button class="lst-card glass lst-share" type="button" id="lst-lib">
+        <span class="lst-ico" aria-hidden="true">${ICON.link}</span>
+        <span class="lst-main"><b>Condividi la libreria</b><small>${libShareText()}</small></span>
+        <span class="lst-go" aria-hidden="true">${ICON.chev}</span>
+      </button>`}
       <div class="lst-sec">
         <h2 class="h-sec">Le tue liste</h2>
         <button class="btn" type="button" id="lst-new" aria-expanded="false" aria-controls="lst-form">${ICON.plus}Nuova lista</button>
@@ -2330,6 +2337,7 @@ function renderListsHome() {
         ? `<div class="lst-grid">${lists.map(listCardHTML).join('')}</div>`
         : `<p class="sub lst-none">Non hai ancora liste. Creane una qui, oppure apri una serie e tocca «Aggiungi a una lista».</p>`}
     </section>`;
+  $('#lst-lib')?.addEventListener('click', e => openShareDialog('library', null, 'Tutta la libreria', e.currentTarget));
   $('#lst-new').addEventListener('click', e => {
     const f = $('#lst-form'), open = f.hidden;
     f.hidden = !open; e.currentTarget.setAttribute('aria-expanded', String(open));
@@ -2381,7 +2389,7 @@ function renderMissing() {
       ${md.rows.length ? `<ul class="lst-items">${md.rows.map(r => itemRowHTML(r.s, volsLabel(r.vols), r.vols.length)).join('')}</ul>` : ''}
       ${md.unknown.length ? `<p class="hint lst-unknown">Non contate perché non si sa quanti volumi hanno: ${md.unknown.map(s => `<a href="#/manga/${s.id}">${esc(titleOf(s))}</a>`).join(', ')}. Il totale si può scrivere nella pagina della serie.</p>` : ''}
     </section>`;
-  bindTextTools(title, () => listText(title, md.rows.map(r => ({ t: titleOf(r.s), v: fmtRanges(r.vols) }))));
+  bindTextTools(() => listText(title, md.rows.map(r => ({ t: titleOf(r.s), v: fmtRanges(r.vols) }))), from => openShareDialog('missing', null, title, from));
 }
 
 function renderListPage(id) {
@@ -2426,7 +2434,7 @@ function renderListPage(id) {
         : `<div class="empty glass lst-empty"><h2>La lista è vuota</h2><p>Apri una serie, dalla libreria o da Cerca, e tocca «Aggiungi a una lista».</p><a class="btn primary" href="#/cerca">Cerca un manga</a></div>`}
     </section>`;
 
-  bindTextTools(l.name, () => listText(l.name, l.items.map(it => ({ t: titleOf(itemSeries(it)), v: it.vols?.length ? `${it.vols.length === 1 ? 'volume' : 'volumi'} ${fmtRanges(it.vols)}` : 'tutta la serie' }))));
+  bindTextTools(() => listText(l.name, l.items.map(it => ({ t: titleOf(itemSeries(it)), v: it.vols?.length ? `${it.vols.length === 1 ? 'volume' : 'volumi'} ${fmtRanges(it.vols)}` : 'tutta la serie' }))), from => openShareDialog('list', id, l.name, from));
   const renaming = on => { $('#lst-h').hidden = on; $('#lst-rename').hidden = !on; $('#lst-ren').hidden = on; if (on) $('#lst-rn').select(); else $('#lst-ren').focus(); };
   $('#lst-ren').addEventListener('click', () => renaming(true));
   $('#lst-rn-x').addEventListener('click', () => renaming(false));
@@ -2533,6 +2541,188 @@ function openListDialog(s, from) {
   dlg.addEventListener('close', () => { dlg.remove(); from?.isConnected && from.focus(); });
   dlg.showModal();
   (lists.length ? $('.dl-pick', dlg) : $('#dl-name', dlg))?.focus();
+}
+
+/* ---------------- Link pubblici in sola lettura ----------------
+   Volumi mancanti, una lista o la libreria intera: chi ha il link (#/s/<codice>) vede una copia, anche senza account.
+   La copia (shareData) la carica sync.js e la rifà a ogni salvataggio online se è cambiata. Dentro ci sono
+   titoli, copertine, volumi e nome utente, tag e immagine di chi condivide: mai l'email.
+   Revocare cancella la riga sul server; eliminando una lista il suo link smette subito di funzionare. */
+const shareOf = (kind, listId) => DB.shares?.[kind === 'list' ? `list:${listId}` : kind] || null;
+const shareURL = token => `${location.origin}${location.pathname}#/s/${token}`;
+const SHARE_WHAT = { missing: 'i volumi che ti mancano', library: 'tutta la tua libreria, volume per volume', list: 'questa lista' };
+const libShareText = () => (shareOf('library') ? 'Link attivo: chi lo apre vede i tuoi scaffali' : 'Un link per far vedere i tuoi scaffali a chi vuoi');
+
+// la copia che vede chi apre il link (null = non c'è più niente da mostrare)
+function shareData(kind, listId) {
+  const p = profileOf();
+  const owner = { name: p.name, tag: p.tag || null, avatar: p.avatar || null };
+  const row = s => ({ id: Number(s.id), t: titleOf(s), th: s.thumb || s.cover || null, c: s.color || null });
+  if (kind === 'missing') return { owner, rows: missingData().rows.map(r => ({ ...row(r.s), v: r.vols })) };
+  if (kind === 'library') {
+    const all = Object.values(DB.series).sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'it'));
+    return { owner, rows: all.map(s => ({ ...row(s), n: totalOf(s) || null, o: s.owned || [], r: s.read || [] })) };
+  }
+  const l = DB.lists[listId]; if (!l) return null;
+  return { owner, name: l.name, rows: l.items.map(it => ({ ...row(itemSeries(it)), v: it.vols?.length ? it.vols : null })) };
+}
+
+function openShareDialog(kind, listId, title, from) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lst-dlg';
+  dlg.setAttribute('aria-labelledby', 'sh-h');
+  document.body.append(dlg);
+  let sure = false, making = false, revoked = false;
+  const draw = (msg = '') => {
+    const sh = shareOf(kind, listId);
+    dlg.innerHTML = `
+      <form class="dl-in glass" method="dialog">
+        <div class="dl-head"><h2 id="sh-h">Link pubblico</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
+        <p class="dl-t">${esc(title)}</p>
+        ${sh ? `
+          <input class="field mono sh-url" id="sh-url" readonly value="${esc(shareURL(sh.token))}" aria-label="Indirizzo del link">
+          <div class="row sh-acts">
+            <button class="btn primary" type="button" id="sh-copy">${ICON.copy}Copia link</button>
+            ${navigator.share ? `<button class="btn" type="button" id="sh-send">${ICON.share}Invia</button>` : ''}
+            <a class="btn ghost" href="#/s/${esc(sh.token)}" id="sh-open">Apri</a>
+          </div>
+          <p class="hint">Chi apre il link vede ${SHARE_WHAT[kind]}, anche senza account, ma non può cambiare niente. Vede anche il tuo nome utente, il tag e l'immagine del profilo, mai l'email. Si aggiorna da solo quando salvi le modifiche.</p>
+          <button class="btn danger sh-off" type="button" id="sh-off">${sure ? 'Tocca di nuovo per revocarlo' : 'Revoca il link'}</button>`
+        : making ? `<p class="sub sh-wait"><span class="cur">preparo il link</span></p>`
+        : `
+          ${revoked ? '<p class="sh-lead">Link revocato: chi lo apre non vede più niente.</p>' : ''}
+          <button class="btn primary sh-make" type="button" id="sh-make">${ICON.link}${revoked ? 'Crea un link nuovo' : 'Riprova'}</button>`}
+        <p class="dl-err" id="sh-err" role="alert">${esc(msg)}</p>
+      </form>`;
+    const busy = on => $$('button:not(.dl-x)', dlg).forEach(b => (b.disabled = on));
+    $('#sh-make', dlg)?.addEventListener('click', make);
+    $('#sh-copy', dlg)?.addEventListener('click', async () => {
+      const url = $('#sh-url', dlg).value;
+      try { await navigator.clipboard.writeText(url); toast('Link copiato'); return; } catch {}
+      $('#sh-url', dlg).select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch {}
+      toast(ok ? 'Link copiato' : 'Il browser non mi lascia copiare: tieni premuto sul link e copialo.');
+    });
+    $('#sh-send', dlg)?.addEventListener('click', async () => {
+      const url = $('#sh-url', dlg).value;
+      try { await navigator.share({ title: `${title} su Cardinal`, url }); } catch (e) { if (e?.name !== 'AbortError') toast('Non si è aperta la condivisione: usa Copia link.'); }
+    });
+    $('#sh-url', dlg)?.addEventListener('focus', e => e.target.select());
+    $('#sh-open', dlg)?.addEventListener('click', () => dlg.close());
+    $('#sh-off', dlg)?.addEventListener('click', async e => {
+      if (!sure) { sure = true; e.currentTarget.textContent = 'Tocca di nuovo per revocarlo'; return; }
+      busy(true);
+      try { await Sync.deleteShare(sh.token); sure = false; revoked = true; draw(); labels(); toast('Link revocato: chi lo apre non vede più niente'); $('#sh-make', dlg)?.focus(); }
+      catch (err) { sure = false; draw(err.message); }
+    });
+  };
+  // il pulsante che ha aperto la finestra dice se il link c'è
+  const labels = () => {
+    const lib = $('#lst-lib small', view); if (lib) lib.textContent = libShareText();
+  };
+  // Invia: se il link non c'è ancora si crea subito, senza chiedere
+  async function make() {
+    if (!Sync?.ready() || !signedIn()) { draw('Serve la connessione al servizio degli account. Riprova tra poco.'); return; }
+    const data = shareData(kind, listId); if (!data) { dlg.close(); return; }
+    making = true; revoked = false; draw();
+    try { await Sync.createShare(kind, listId, data); making = false; draw(); labels(); }
+    catch (err) { making = false; draw(err.message); }
+    if (dlg.open) ($('#sh-copy', dlg) || $('#sh-make', dlg))?.focus();
+  }
+  draw();
+  if (!shareOf(kind, listId)) make();
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { dlg.remove(); from?.isConnected && from.focus(); });
+  dlg.showModal();
+  ($('#sh-copy', dlg) || $('#sh-make', dlg))?.focus();
+}
+
+/* Pagina del link (#/s/<codice>): si vede anche senza account, solo da leggere */
+let sharedSeq = 0;
+async function renderShared(token) {
+  const seq = ++sharedSeq, guest = !signedIn();
+  const head = guest ? `<header class="wl-top">
+      <a class="gate-brand" href="#/benvenuto">${$('.brand-mark').outerHTML}<span class="brand-word">Cardinal</span></a>
+      <a class="btn wl-in" href="#/accesso">Accedi</a>
+    </header>` : '';
+  const frame = inner => `<section class="shared${guest ? ' guest' : ''}">${head}${inner}</section>`;
+  view.innerHTML = frame(`<p class="sub sh-wait"><span class="cur">apro il link</span></p>`);
+  let res = null, err = null;
+  if (/^[A-Za-z0-9_-]{20,64}$/.test(token || '')) {
+    try {
+      await syncLoaded;
+      if (!Sync?.ready()) throw new Error('Non riesco a raggiungere Cardinal. Controlla la connessione e riprova.');
+      res = await Sync.getShared(token);
+    } catch (e) { err = e.message; }
+  }
+  if (seq !== sharedSeq || !location.hash.startsWith(`#/s/${token}`)) return; // nel frattempo sei andato altrove
+
+  if (!res?.data) {
+    view.innerHTML = frame(`<div class="empty glass">
+      <h2>${err ? 'Link non raggiungibile' : 'Link non valido'}</h2>
+      <p>${err ? esc(err) : "Forse chi l'ha creato l'ha revocato, oppure l'indirizzo è incompleto."}</p>
+      ${err ? '<button class="btn primary" type="button" onclick="location.reload()">Riprova</button>' : `<a class="btn primary" href="${guest ? '#/benvenuto' : '#/'}">${guest ? "Cos'è Cardinal" : 'Torna alla libreria'}</a>`}
+    </div>`);
+    return;
+  }
+
+  const { kind, data: d } = res, o = d.owner || {}, rows = Array.isArray(d.rows) ? d.rows : [];
+  const name = String(o.name || 'Qualcuno');
+  const title = kind === 'list' ? String(d.name || 'Lista') : kind === 'missing' ? 'Volumi mancanti' : 'Libreria';
+  const when = new Date(Number(res.updated_at) || Date.now()).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+  const av = /^(https:|data:image\/)/.test(o.avatar || '') ? `<img src="${esc(o.avatar)}" alt="" referrerpolicy="no-referrer">` : esc((name[0] || '?').toUpperCase());
+  const nums = a => (Array.isArray(a) ? a.map(Number).filter(n => n > 0 && n < 10000) : []);
+  let body, sub, text;
+
+  if (kind === 'library') {
+    const series = rows.map(r => ({ id: Number(r.id) || 0, titleRomaji: r.t, titleEnglish: r.t, thumb: r.th, cover: r.th, color: r.c, totalOverride: Number(r.n) || null, owned: nums(r.o), read: nums(r.r) }));
+    const vols = series.reduce((n, s) => n + s.owned.length, 0);
+    sub = `${series.length} serie e ${vols} ${volWord(vols)} sugli scaffali.`;
+    body = series.length ? `<div class="shelves sh-shelves">${series.map((s, k) => {
+      const t = totalOf(s), m = medalOf(s), tt = esc(titleOf(s));
+      const inner = `<span class="spines">${faceHTML(s)}${spinesHTML(s) || `<span class="spine ghost" style="--w:22px"><i class="sp-n">?</i></span>`}</span>
+        <span class="tag"><span class="tag-t">${tt}</span>${m ? medalHTML(m, 'mini') : ''}<span class="tag-n mono">${t ? `${s.owned.length}/${t}` : s.owned.length}</span></span>`;
+      return guest ? `<div class="run" style="${runStyle(s, k)}" title="${tt}">${inner}</div>` : `<a class="run" href="#/manga/${s.id}" style="${runStyle(s, k)}" title="${tt}">${inner}</a>`;
+    }).join('')}</div>` : '<p class="sub">La libreria è vuota.</p>';
+    text = () => listText(`La libreria di ${name}`, series.map(s => ({ t: titleOf(s), v: `${s.owned.length}${totalOf(s) ? `/${totalOf(s)}` : ''} ${volWord(s.owned.length)}` })));
+  } else {
+    const items = rows.map(r => ({ id: Number(r.id) || 0, titleRomaji: r.t, titleEnglish: r.t, thumb: r.th, color: r.c, vols: r.v == null ? null : nums(r.v) }));
+    const vols = items.reduce((n, i) => n + (i.vols?.length || 0), 0);
+    sub = kind === 'missing' ? `${vols} ${volWord(vols)} in ${items.length} serie.` : `${items.length} serie${vols ? `, ${vols} ${volWord(vols)} scelti` : ''}.`;
+    const vText = it => (it.vols?.length ? volsLabel(it.vols) : 'Tutta la serie');
+    body = items.length ? `<ul class="lst-items">${items.map(it => guest
+      ? `<li class="lst-item" style="--c:${esc(it.color || DB.settings.accent)}">
+          <span class="lst-cv">${it.thumb ? `<img src="${esc(it.thumb)}" alt="" loading="lazy" decoding="async">` : ''}</span>
+          <div class="lst-txt"><span class="lst-t">${esc(titleOf(it))}</span><span class="lst-v">${esc(vText(it))}</span></div>
+          ${kind === 'missing' ? `<span class="lst-n mono" aria-hidden="true">${it.vols?.length || ''}</span>` : ''}
+        </li>`
+      : itemRowHTML(it, vText(it), kind === 'missing' ? it.vols?.length : null)).join('')}</ul>`
+      : `<p class="sub">${kind === 'missing' ? 'Non manca nessun volume.' : 'La lista è vuota.'}</p>`;
+    text = () => listText(title, items.map(it => ({ t: titleOf(it), v: kind === 'missing' ? fmtRanges(it.vols || []) : it.vols?.length ? `${it.vols.length === 1 ? 'volume' : 'volumi'} ${fmtRanges(it.vols)}` : 'tutta la serie' })));
+  }
+
+  const lead = kind === 'library' ? 'La libreria di' : kind === 'missing' ? 'I volumi che mancano a' : 'Una lista di';
+  view.innerHTML = frame(`
+    <div class="lst-top sh-top${kind === 'library' ? ' wide' : ''}">
+      <div class="sh-head">
+        <div class="sh-who"><span class="sh-av" aria-hidden="true">${av}</span><span><small>${lead}</small><b>${esc(name)}${o.tag ? `<span class="mono">#${esc(o.tag)}</span>` : ''}</b></span></div>
+        <h1 class="h-title">${esc(title)}</h1>
+        <p class="sub">${sub} Aggiornata il ${when}.</p>
+      </div>
+      ${rows.length ? `<div class="row lst-actions">${textTools()}</div>` : ''}
+    </div>
+    <div class="sh-body${kind === 'library' ? ' wide' : ''}">${body}</div>
+    ${guest ? `<div class="sh-cta glass">
+      <p>Su Cardinal segni i manga che hai, volume per volume, e vedi a colpo d'occhio cosa ti manca. Gratis e senza pubblicità.</p>
+      <div class="row"><a class="btn primary" href="#/accesso/nuovo">Crea un account</a><a class="btn" href="#/benvenuto">Cos'è Cardinal</a></div>
+    </div>` : ''}`);
+  bindTextTools(text, async () => {
+    const url = location.href;
+    if (navigator.share) { try { await navigator.share({ title: `${title} su Cardinal`, url }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); toast('Link copiato'); } catch { toast("Copia l'indirizzo dalla barra del browser."); }
+  });
+  const box = $('.sh-shelves', view);
+  if (box && MOTION) { box.classList.add('enter'); setTimeout(() => box.classList.remove('enter'), 1700); }
 }
 
 /* ============================================================
@@ -2886,6 +3076,7 @@ const syncLoaded = import('./sync.js').then(async m => {
     persist,
     setSettings: (data, ts) => { DB.settings = { ...DEFAULTS, ...data }; DB.settingsAt = ts; },
     onRemoteChange,
+    shareData,
   });
   if (started && !signedIn() && location.hash.startsWith('#/accesso')) renderAuth(); // la pagina di accesso era già aperta ad aspettare
 }).catch(() => { syncFailed = true; if (started && location.hash.startsWith('#/accesso')) renderAuth(); });
