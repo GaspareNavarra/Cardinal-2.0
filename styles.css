@@ -47,7 +47,8 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scrollbar-width: none; }
+/* niente rimbalzo della pagina: sul telefono, scorrendo veloce fino in cima, la testata veniva trascinata giù e poi tornava */
+html { -webkit-text-size-adjust: 100%; scrollbar-width: none; overscroll-behavior-y: none; }
 html::-webkit-scrollbar { display: none; }
 
 body {
@@ -351,6 +352,20 @@ select.field option { background: var(--deep); }
 @keyframes face-rise {
   from { transform: perspective(700px) rotateY(70deg) translateY(24px); opacity: 0; }
   to { transform: perspective(700px) rotateY(26deg); opacity: 1; }
+}
+/* su telefono (niente puntatore) la copertina è girata in 2D: una rotazione 3D fa di ogni copertina uno strato a parte
+   e, con tante serie, su iPhone il menu in basso perdeva le icone scorrendo. Stesso aspetto: più stretta
+   (cos 26° con la prospettiva) e il lato lontano più basso del 6%. */
+@media (hover: none) {
+  .face { transform: scaleX(.85); box-shadow: 8px 0 24px -8px color-mix(in srgb, var(--c) 70%, transparent); }
+  .face img, .face::after { clip-path: polygon(0 0, 100% 6%, 100% 100%, 0 100%); }
+  .face::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, rgba(255,255,255,.25)); }
+  .run:hover .face, .run:focus-visible .face { transform: scaleX(.85); }
+  .shelves.enter .face { animation-name: face-rise-flat; }
+}
+@keyframes face-rise-flat {
+  from { transform: scaleX(.4) translateY(24px); opacity: 0; }
+  to { transform: scaleX(.85); opacity: 1; }
 }
 .spine.ghost .sp-n { color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .spine.thin .sp-t { display: none; }
