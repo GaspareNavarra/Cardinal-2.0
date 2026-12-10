@@ -7,7 +7,7 @@ import { Q_DETAIL, Q_SEARCH, aniGet } from './anilist.js';
 import { itOf } from './italia.js';
 import { aniQuery, fromMedia, mdCover, mdFetch, mdFresh } from './mangadex.js';
 import { ensureInLib, setVols } from './series.js';
-import { ICON, updateTopStat } from './ui.js';
+import { ICON, scrollHint, updateTopStat } from './ui.js';
 import { RANK, medalOf } from './library.js';
 import { drawResults } from './search.js';
 import { announceMedal } from './profile.js';
@@ -181,6 +181,7 @@ export function openScanner(from) {
   if (scan) return;
   const ov = document.createElement('div');
   ov.className = 'scan-view';
+  scrollHint(ov);
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'scan-h');
   ov.innerHTML = `
     <div class="scan-box">

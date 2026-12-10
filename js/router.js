@@ -135,8 +135,11 @@ export function enterPage() {
    fadeIn: un pezzo appena disegnato entra in dissolvenza. fadeSwap: il contenuto vecchio sfuma, poi entra il nuovo.
    fadeNew: ridisegna e fa entrare solo i pezzi che prima non c'erano (dati arrivati dalla rete); durante un cambio
    pagina non fa niente, ci pensa già l'animazione della pagina. Solo opacity: niente ricalcoli. */
+/* Niente dissolvenze dentro una pagina che sta ancora entrando: su iPhone un'animazione di opacità dentro un'altra
+   bloccava il disegno (la pagina nuova restava invisibile finché non si scorreva). Ci pensa già l'entrata della pagina. */
+const entering = el => pageRun || (pageStop && view.contains(el));
 export function fadeIn(el, ms = 420) {
-  if (!MOTION || !el || document.hidden) return;
+  if (!MOTION || !el || document.hidden || entering(el)) return;
   el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: SOFT_EASE });
 }
 // due fotogrammi: il contenuto nuovo viene impaginato e disegnato mentre è ancora trasparente, poi entra
@@ -219,7 +222,7 @@ function pageChange(run) {
 if (MOTION && 'MutationObserver' in window) {
   const shown = img => {
     img.classList.remove('img-wait');
-    if (!document.hidden && img.naturalWidth) img.animate([{ opacity: 0, offset: 0 }], { duration: 480, easing: SOFT_EASE });
+    if (!document.hidden && img.naturalWidth && !entering(img)) img.animate([{ opacity: 0, offset: 0 }], { duration: 480, easing: SOFT_EASE });
   };
   const wait = img => {
     if (img.complete || img.classList.contains('img-wait') || !img.closest('main, dialog') || img.closest('.page-ghost')) return;

@@ -41,7 +41,30 @@ export function applySettings() {
 
 /* Pannelli (<dialog>) che entrano e escono in dissolvenza. close() aspetta la fine dell'animazione d'uscita;
    anche Esc e i pulsanti dei form "dialog" passano di qui. Non per i pannelli obbligatori (aggiornamento). */
+/* Regola dell'utente: le barre di scorrimento non si vedono MAI (styles.css le nasconde tutte). Dove si scorre
+   serve un altro segnale: nelle file di Cerca e della scheda le frecce (arrowScroller), altrove scrollHint, che sfuma
+   il bordo dal lato in cui c'è ancora contenuto (classi more-*, maschera in styles.css). */
+export function scrollHint(el) {
+  if (!el || el.dataset.hint) return;
+  el.dataset.hint = '1';
+  let raf = 0;
+  const upd = () => {
+    raf = 0;
+    const my = el.scrollHeight - el.clientHeight, mx = el.scrollWidth - el.clientWidth;
+    el.classList.toggle('more-up', my > 2 && el.scrollTop > 4);
+    el.classList.toggle('more-down', my > 2 && el.scrollTop < my - 4);
+    el.classList.toggle('more-left', mx > 2 && el.scrollLeft > 4);
+    el.classList.toggle('more-right', mx > 2 && el.scrollLeft < mx - 4);
+  };
+  const later = () => { if (!raf) raf = requestAnimationFrame(upd); };
+  el.addEventListener('scroll', later, { passive: true });
+  if ('ResizeObserver' in window) new ResizeObserver(later).observe(el);
+  new MutationObserver(later).observe(el, { childList: true, subtree: true }); // contenuto che cambia, stessa altezza
+  later();
+}
+
 export function softDialog(dlg) {
+  scrollHint(dlg.querySelector('.dl-in'));
   const real = HTMLDialogElement.prototype.close.bind(dlg);
   let closing = false;
   dlg.close = v => {

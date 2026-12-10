@@ -2,27 +2,30 @@
 import { $, esc } from './core.js';
 import { persist, signedIn } from './state.js';
 import { NSFW } from './nsfw.js';
-import { ICON, softDialog } from './ui.js';
+import { ICON, scrollHint, softDialog } from './ui.js';
 import { view } from './router.js';
 import { backButton, bindBack } from './detail.js';
 import { NEWS } from '../news.js';
 
 /* ---------------- Novità e aggiornamenti ----------------
    Le novità stanno in news.js. All'apertura, se dall'ultima volta è uscita una versione nuova, un pannello elenca
-   cosa è cambiato (una volta per dispositivo, `cardinal-news` = ultima versione vista); in Sistema › Novità ci sono tutte.
+   cosa è cambiato (una volta per dispositivo, `cardinal-news` = "versione:punti" dell'ultimo blocco visto); in Sistema › Novità
+   ci sono tutte. Un blocco per giorno: se nello stesso giorno se ne aggiungono altri punti, il blocco ricompare intero.
    Chi entra per la prima volta (pagina di accesso o benvenuto) non le vede: le segna già viste. */
 const NEWS_KEY = 'cardinal-news';
 export const newsDate = d => new Date(d + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
 export const newsSeen = () => { try { return localStorage.getItem(NEWS_KEY); } catch { return null; } };
-export const markNewsSeen = () => { try { localStorage.setItem(NEWS_KEY, NEWS[0].v); } catch {} };
+const newsKey = n => `${n.v}:${n.items.length}`;
+export const markNewsSeen = () => { try { localStorage.setItem(NEWS_KEY, newsKey(NEWS[0])); } catch {} };
 const newsHTML = n => `
   <p class="nw-ver"><span class="nw-v mono">${esc(n.v)}</span><span>${newsDate(n.date)}</span></p>
   <ul class="nw-list">${n.items.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>`;
 
 export function showNews() {
   const seen = newsSeen();
-  if (seen === NEWS[0].v || !signedIn() || NSFW) return;
-  const i = NEWS.findIndex(n => n.v === seen);
+  if (seen === newsKey(NEWS[0]) || !signedIn() || NSFW) return;
+  const i = NEWS.findIndex(n => n.v === String(seen).split(':')[0]); // anche il vecchio formato, solo versione
+  // i === 0: stesso blocco ma con punti nuovi → di nuovo, intero
   const fresh = i > 0 ? NEWS.slice(0, i) : NEWS.slice(0, 1); // mai viste (o versione sconosciuta): solo l'ultima
   const dlg = document.createElement('dialog');
   dlg.className = 'lst-dlg news-dlg';
@@ -79,6 +82,7 @@ function showUpdate() {
   document.body.append(dlg);
   dlg.addEventListener('cancel', e => e.preventDefault()); // niente Esc: l'aggiornamento non si salta
   $('#up-go', dlg).addEventListener('click', e => { e.currentTarget.disabled = true; persist(); location.reload(); });
+  scrollHint(dlg.querySelector('.dl-in'));
   dlg.showModal();
 }
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

@@ -7,7 +7,7 @@ import { Q_DETAIL, aniFresh, aniGet } from './anilist.js';
 import { itFetch, itFresh, itOf } from './italia.js';
 import { aniQuery, fromMedia, mdCover, mdLoad, mdOf, mdURL } from './mangadex.js';
 import { ensureInLib, mergeInfo, parseRange, setVols } from './series.js';
-import { ICON, toast, updateTopStat } from './ui.js';
+import { ICON, scrollHint, toast, updateTopStat } from './ui.js';
 import { afterPageChange, fadeIn, fadeNew, navCount, view } from './router.js';
 import { RANK, medalLine, medalOf } from './library.js';
 import { arrowScroller, searchState } from './search.js';
@@ -233,6 +233,7 @@ function openCoverViewer(n, v, from) {
       <button type="button" data-var="${k}" aria-pressed="${k === v}" aria-label="${esc(localeName(x.l))}"><img src="${mdURL(d, x.f)}" alt="" loading="lazy" decoding="async"><span>${esc(x.l || '?')}</span></button>`).join('')}</div>` : ''}`;
   ov.querySelector('.cv-prev')?.addEventListener('click', () => openCoverViewer(prev, 0));
   ov.querySelector('.cv-next')?.addEventListener('click', () => openCoverViewer(next, 0));
+  scrollHint(ov.querySelector('.cv-vars'));
   $$('[data-var]', ov).forEach(b => b.addEventListener('click', () => openCoverViewer(n, Number(b.dataset.var))));
   (ov.querySelector('[aria-pressed="true"]') || ov.querySelector('.cv-x')).focus({ preventScroll: true });
 }

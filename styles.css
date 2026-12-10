@@ -1221,7 +1221,8 @@ main.kept { content-visibility: hidden; contain-intrinsic-size: auto 0px; paddin
 .cv-next { grid-column: 3; grid-row: 1; }
 .cv-next svg { transform: scaleX(-1); }
 .cv-x:hover, .cv-prev:hover, .cv-next:hover { border-color: var(--accent); color: var(--accent); }
-.cv-vars { grid-column: 1 / -1; grid-row: 2; display: flex; gap: 8px; justify-content: center; overflow-x: auto; padding: 4px; }
+.cv-vars { grid-column: 1 / -1; grid-row: 2; display: flex; gap: 8px; overflow-x: auto; padding: 4px; }
+.cv-vars > :first-child { margin-left: auto; } .cv-vars > :last-child { margin-right: auto; } /* centrate, ma raggiungibili se non ci stanno */
 .cv-vars button { position: relative; flex: 0 0 auto; width: 54px; aspect-ratio: 2 / 3; padding: 0; border: 1px solid var(--edge-soft); border-radius: 2px; overflow: hidden; background: var(--void); cursor: pointer; opacity: .55; }
 .cv-vars button[aria-pressed="true"] { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .cv-vars img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1612,3 +1613,17 @@ img.img-wait { opacity: 0 !important; }
 @keyframes dlg-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
 @keyframes dlg-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lst-dlg[open], .lst-dlg[open]::backdrop, .lst-dlg.closing, .lst-dlg.closing::backdrop { animation: none; } }
+
+/* Barre di scorrimento: MAI visibili (regola dell'utente). Dove si scorre lo dicono le frecce (arrowScroller) o il
+   bordo che sfuma dal lato in cui c'è altro (scrollHint in ui.js). */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.more-down { --fade-b: 40px; } .more-up { --fade-t: 40px; } .more-right { --fade-r: 40px; } .more-left { --fade-l: 40px; }
+.more-down, .more-up {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t, 0px), #000 calc(100% - var(--fade-b, 0px)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t, 0px), #000 calc(100% - var(--fade-b, 0px)), transparent);
+}
+.more-left, .more-right {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent);
+}

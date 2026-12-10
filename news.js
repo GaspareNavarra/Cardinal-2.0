@@ -1,23 +1,14 @@
 // Novità di Cardinal, dalla più recente. Il pannello all'apertura mostra le versioni che l'utente non ha ancora visto;
-// la pagina Sistema › Novità le mostra tutte. A ogni rilascio con cambiamenti che si vedono: una voce nuova in cima
-// (numero più alto) e CACHE di sw.js aumentata, così il telefono scarica la versione nuova.
+// la pagina Sistema › Novità le mostra tutte. A ogni rilascio con cambiamenti che si vedono: CACHE di sw.js aumentata
+// e una voce nuova. Regola dell'utente: UN BLOCCO PER GIORNO. Se il blocco in cima ha la data di oggi, la voce va
+// aggiunta lì (in cima ai suoi punti), senza versione nuova: chi l'aveva già visto lo rivede, con tutti i punti.
 // Testi brevi, rivolti a chi usa l'app: cosa può fare ora, non come è fatto.
 export const NEWS = [
   {
-    v: '1.6', date: '2026-12-10',
-    items: [
-      ['Movimenti più morbidi', "All'apertura, nei pannelli e quando i contenuti cambiano, tutto entra ed esce con una dissolvenza lenta e leggera invece di comparire di colpo. Anche le copertine compaiono sfumando, appena sono pronte."],
-    ],
-  },
-  {
-    v: '1.5', date: '2026-12-10',
-    items: [
-      ['Libreria più comoda su telefono', "L'ordine della libreria si sceglie da un'icona accanto al filtro: più spazio per gli scaffali."],
-    ],
-  },
-  {
     v: '1.4', date: '2026-12-10',
     items: [
+      ['Movimenti più morbidi', "All'apertura, nei pannelli e quando i contenuti cambiano, tutto entra ed esce con una dissolvenza lenta e leggera invece di comparire di colpo. Anche le copertine compaiono sfumando, appena sono pronte."],
+      ['Libreria più comoda su telefono', "L'ordine della libreria si sceglie da un'icona accanto al filtro: più spazio per gli scaffali."],
       ['Novità e aggiornamenti', "Quando esce una versione nuova Cardinal lo segnala e si aggiorna con un tocco, senza reinstallare l'app. Subito dopo mostra cosa è cambiato."],
       ['Modalità +18', 'Tenendo premuto il logo si apre una libreria separata per i manga per adulti, che si può anche unire a quella normale.'],
       ['Grafica più efficiente', "L'app disegna solo quello che serve: pagine più rapide e scorrimento più fluido, anche con librerie grandi."],
