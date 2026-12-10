@@ -1027,7 +1027,7 @@ async function loadDiscover() {
    ============================================================ */
 const ISBN_KEY = 'cardinal-isbn';
 const BD_URL = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/ponyfill/+esm';
-const Q_STAFF = `query ($q: String) { Page(page: 1, perPage: 3) { staff(search: $q) { id name { full } staffMedia(type: MANGA, sort: POPULARITY_DESC, perPage: 15) { nodes { ${FIELDS} } } } } }`;
+const Q_STAFF = `query ($q: String) { Page(page: 1, perPage: 3) { staff(search: $q) { id name { full } staffMedia(type: MANGA, sort: POPULARITY_DESC, perPage: 25) { edges { staffRole node { ${FIELDS} } } } } } }`;
 
 const isbnOk = s => /^97[89]\d{10}$/.test(s) && (10 - ([...s.slice(0, 12)].reduce((a, d, i) => a + Number(d) * (i % 2 ? 3 : 1), 0) % 10)) % 10 === Number(s[12]);
 // codice scritto a mano: anche con trattini, spazi o nel vecchio formato a 10 cifre
@@ -1066,21 +1066,70 @@ async function seriesById(id) {
   return fromMedia(data.Media);
 }
 
+// Quanto è probabile che il volume sia di questa serie. Il catalogo di solito dà solo numero, sottotitolo,
+// autori, editore e anno: lo stesso autore ha spesso più serie, e qui si sceglie quella che torna.
+const WHY = { both: 5, title: 4, author: 2 };
+function isbnScore(s, info, why, hits = 1) {
+  let p = WHY[why] ?? 1;
+  // più autori del volume in comune (storia e disegni, "Akira Toriyama" e "Toyotaro")
+  p += 1.5 * Math.max(0, hits - 1);
+  const v = info.volume, tot = totalOf(s), lib = DB.series[s.id];
+  // la serie ha meno volumi (finita: impossibile; in corso: forse il totale non è aggiornato)
+  if (v && tot && v > tot) p -= s.status === 'FINISHED' ? 8 : 2;
+  // volume uscito prima che la serie iniziasse in Giappone
+  if (info.year && s.year && info.year < s.year) p -= 8;
+  // un primo volume uscito molti anni dopo l'inizio della serie è più probabilmente di una serie nuova dello stesso autore
+  else if (v && info.year && s.year && info.year - s.year > v + 3) p -= 2;
+  // il nome della serie nel sottotitolo ("11: Forza, Chainsaw man!") o al posto di un autore ("38 / My hero academia, Kohei Horikoshi")
+  const hay = ` ${fold([info.title, ...(info.authors || [])].join(' '))} `;
+  if (titleKeys(s).some(k => k.length >= 3 && hay.includes(` ${k} `))) p += 4;
+  // stesso editore italiano (da Wikipedia, se la serie è già stata guardata)
+  const it = itOf(s.id), pub = fold(info.publisher);
+  const samePub = x => x && (fold(x).includes(pub) || pub.includes(fold(x)));
+  if (pub && it && (it.label || it.house)) p += [it.label, it.house].some(samePub) ? 2 : -1;
+  if (lib) {
+    p += 1;
+    // il volume che viene dopo (o prima) di quelli che hai: quasi certamente è lui
+    const o = lib.owned || [];
+    if (v && !o.includes(v) && (o.includes(v - 1) || o.includes(v + 1))) p += 2;
+    // ce l'hai già: possibile (stai ricontrollando), ma meno probabile di uno che manca
+    else if (v && o.includes(v)) p -= 1;
+  }
+  return p;
+}
+
 // Le serie che potrebbero essere quella del volume, la più probabile per prima.
 async function isbnCandidates(info) {
   const lib = Object.values(DB.series);
   const out = new Map();
-  const add = (s, why) => { if (s && !out.has(s.id)) out.set(s.id, { s, why }); };
+  const add = (s, why) => {
+    if (!s) return;
+    const had = out.get(s.id);
+    if (!had || (WHY[why] ?? 1) > (WHY[had.why] ?? 1)) out.set(s.id, { s, why });
+  };
+  const hits = new Map(); // quanti autori del volume ha la serie
+  const rank = () => [...out.values()].map(x => ({ ...x, p: isbnScore(x.s, info, x.why, hits.get(x.s.id)) })).sort((a, b) => b.p - a.p);
+  const names = [info.title, ...(info.authors || [])];
   if (info.series) lib.filter(s => titleMatch(s, info.series)).forEach(s => add(s, 'title'));
-  lib.filter(s => s.authors?.some(a => info.authors?.some(b => sameName(a, b)))).forEach(s => add(s, 'author'));
-  if (out.size) return [...out.values()];
+  for (const s of lib) {
+    const n = (info.authors || []).filter(b => s.authors?.some(a => sameName(a, b))).length;
+    if (n) { hits.set(s.id, n); add(s, 'author'); }
+  }
+  lib.filter(s => titleKeys(s).some(k => k.length >= 3 && names.some(n => ` ${fold(n)} `.includes(` ${k} `)))).forEach(s => add(s, 'title'));
+  // in libreria c'è una serie che torna di sicuro (titolo, o volume accanto ai tuoi): basta quella, niente richieste ad AniList.
+  // Se torna solo l'autore si guarda anche AniList: potrebbe essere un'altra sua serie.
+  if (out.size && rank()[0].p >= 5) return rank();
   // niente nella libreria: AniList, per titolo e per autore (passando dalla cache, AniList concede poche richieste)
   const tasks = [];
   if (info.series && !/^\d+$/.test(info.series)) tasks.push(aniQuery('search', info.series, Q_SEARCH, { q: info.series }).then(({ data }) => ({ kind: 'title', list: data.Page.media.map(fromMedia) })));
   for (const name of (info.authors || []).slice(0, 2)) {
-    tasks.push(aniQuery('search', `staff:${name}`, Q_STAFF, { q: name }).then(({ data }) => {
-      const st = data.Page.staff.find(x => sameName(x.name.full, name)) || null;
-      return { kind: 'author', list: (st?.staffMedia?.nodes || []).map(fromMedia) };
+    const staff = q => aniQuery('search', `staff2:${q}`, Q_STAFF, { q }).then(({ data }) => data.Page.staff.find(x => sameName(x.name.full, name)) || null);
+    // AniList scrive "Eiichirou Oda" e non trova "Eiichiro Oda": allora si cerca solo il cognome
+    const last = name.trim().split(/\s+/).pop();
+    tasks.push(staff(name).then(st => st || (last.length >= 3 && last !== name.trim() ? staff(last) : null)).then(st => {
+      // solo le opere sue: AniList elenca anche quelle dove ha fatto da assistente o traduttore
+      const own = (st?.staffMedia?.edges || []).filter(e => !/assist|translat|letter|edit|touch|cooperat|special thanks/i.test(e.staffRole || ''));
+      return { kind: 'author', list: own.map(e => fromMedia(e.node)) };
     }));
   }
   const res = (await Promise.allSettled(tasks)).filter(r => r.status === 'fulfilled').map(r => r.value);
@@ -1088,6 +1137,9 @@ async function isbnCandidates(info) {
   const byTitle = res.filter(r => r.kind === 'title').flatMap(r => r.list);
   const byAuthor = res.filter(r => r.kind === 'author').flatMap(r => r.list);
   const authorIds = new Set(byAuthor.map(s => s.id));
+  const aniHits = new Map();
+  for (const r of res.filter(r => r.kind === 'author')) for (const id of new Set(r.list.map(s => s.id))) aniHits.set(id, (aniHits.get(id) || 0) + 1);
+  for (const [id, n] of aniHits) hits.set(id, Math.max(hits.get(id) || 0, n));
   // in libreria ma senza autori salvati: l'autore su AniList la ritrova
   lib.filter(s => authorIds.has(s.id)).forEach(s => add(s, 'author'));
   // titolo e autore insieme valgono più di uno solo
@@ -1095,7 +1147,7 @@ async function isbnCandidates(info) {
   byTitle.filter(s => titleMatch(s, info.series)).slice(0, 2).forEach(s => add(s, 'title'));
   byAuthor.filter(s => s.format !== 'NOVEL').forEach(s => add(s, 'author'));
   byTitle.slice(0, 3).forEach(s => add(s, 'title'));
-  return [...out.values()].slice(0, 8);
+  return rank().slice(0, 8);
 }
 
 // { isbn, from: 'memory'|'shared'|'catalog', info, volume, cands: [{ s, why }] }
@@ -1160,7 +1212,13 @@ function openScanner(from) {
   document.body.append(ov);
   document.body.classList.add('scan-on');
   requestAnimationFrame(() => ov.classList.add('on'));
-  scan = { ov, from, stream: null, detector: null, timer: null, paused: false, last: null, lastAt: 0, cur: null, done: [], seq: 0 };
+  scan = { ov, from, stream: null, detector: null, timer: null, paused: false, last: null, lastAt: 0, cur: null, done: [], seq: 0, tick: 0 };
+  scan.detP = barcodeDetector().then(async d => {
+    // la versione in WebAssembly scarica il suo motore alla prima lettura: la prima la fa su un'immagine vuota
+    try { const c = document.createElement('canvas'); c.width = c.height = 8; await d.detect(c); } catch {}
+    return d;
+  });
+  scan.detP.catch(() => {});
 
   const onKey = e => { if (e.key === 'Escape' && !e.target.closest?.('input')) closeScanner(); };
   const onVis = () => { if (!scan) return; if (document.hidden) stopCamera(); else startCamera(); };
@@ -1206,9 +1264,10 @@ async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) { camMsg('Questo browser non può usare la fotocamera. Scrivi il codice qui sotto.'); return; }
   camMsg('Accendo la fotocamera');
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
     if (scan !== s || document.hidden) { stream.getTracks().forEach(t => t.stop()); return; }
     s.stream = stream;
+    tuneCamera(stream.getVideoTracks()[0]);
     const v = $('#scan-video', s.ov);
     v.srcObject = stream;
     await v.play().catch(() => {});
@@ -1223,7 +1282,7 @@ async function startCamera() {
   }
   if (!s.detector) {
     camMsg('Preparo il lettore di codici');
-    try { s.detector = await barcodeDetector(); }
+    try { s.detector = await (s.detP || barcodeDetector()); }
     catch { if (scan === s) camMsg(navigator.onLine ? 'Non riesco a caricare il lettore di codici. Scrivi il codice qui sotto.' : 'Il lettore di codici serve scaricarlo una volta con la connessione. Intanto scrivi il codice qui sotto.'); return; }
   }
   if (scan !== s || !s.stream) return;
@@ -1239,6 +1298,32 @@ function stopCamera() {
   const v = $('#scan-video', scan.ov); if (v) v.srcObject = null;
 }
 
+// Messa a fuoco continua e un po' di zoom dove si può (Android): il codice si legge tenendo il volume
+// più lontano, dove la fotocamera mette a fuoco. Se il telefono non lo permette, si va avanti così.
+async function tuneCamera(track) {
+  const cap = track?.getCapabilities?.() || {};
+  const want = {};
+  if (cap.focusMode?.includes('continuous')) want.focusMode = 'continuous';
+  if (cap.zoom?.max >= 1.5) want.zoom = Math.min(2, cap.zoom.max);
+  if (Object.keys(want).length) try { await track.applyConstraints({ advanced: [want] }); } catch {}
+}
+
+// Si legge solo la fascia dentro il mirino (più piccola, quindi più veloce e più nitida per il lettore),
+// con un po' di margine; una volta su quattro l'immagine intera, nel caso il codice sia fuori dal mirino.
+function scanArea(s, v) {
+  const vw = v.videoWidth, vh = v.videoHeight;
+  if (!vw || !vh || s.tick++ % 4 === 3) return v;
+  const box = v.getBoundingClientRect();
+  const k = Math.max(box.width / vw, box.height / vh);          // object-fit: cover
+  const seenW = box.width / k, seenH = box.height / k;           // parte del video che si vede
+  const x0 = (vw - seenW) / 2, y0 = (vh - seenH) / 2;
+  const sx = x0 + seenW * .04, sw = seenW * .92, sy = y0 + seenH * .2, sh = seenH * .6;
+  const c = s.canvas ||= document.createElement('canvas');
+  c.width = Math.round(sw); c.height = Math.round(sh);
+  c.getContext('2d', { willReadFrequently: true }).drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+
 function detectLoop(s) {
   clearTimeout(s.timer);
   s.timer = setTimeout(async () => {
@@ -1246,7 +1331,7 @@ function detectLoop(s) {
     const v = $('#scan-video', s.ov);
     if (!s.paused && v.readyState >= 2) {
       try {
-        const codes = await s.detector.detect(v);
+        const codes = await s.detector.detect(scanArea(s, v));
         const isbn = codes.map(c => String(c.rawValue || '')).find(isbnOk);
         // lo stesso codice ancora inquadrato dopo averlo segnato non riparte subito
         if (isbn && scan === s && !s.paused && (isbn !== s.last || Date.now() - s.lastAt > 8000)) {
@@ -1256,7 +1341,7 @@ function detectLoop(s) {
       } catch {}
     }
     if (scan === s) detectLoop(s);
-  }, 220);
+  }, 90);
 }
 
 async function onIsbn(isbn) {

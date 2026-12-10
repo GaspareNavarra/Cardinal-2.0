@@ -2,7 +2,7 @@
 // Fonti: il catalogo delle biblioteche italiane (OPAC SBN, ICCU), che conosce quasi tutti i volumi italiani;
 // se non lo trova, Open Library. Nessuna delle due risponde al browser di un altro sito, quindi si passa da qui.
 // GET /api/isbn?isbn=<13 cifre>
-// -> { isbn, found: true, source: 'sbn'|'openlibrary', title, series, volume, authors: [..], publisher }
+// -> { isbn, found: true, source: 'sbn'|'openlibrary', title, series, volume, authors: [..], publisher, year }
 //    oppure { isbn, found: false }
 // La serie vera (ID AniList) la sceglie l'app: SBN di solito scrive solo "10: Cuore di cane / Tatsuki Fujimoto".
 const UA = 'Cardinal/1.0 (+https://cardinal-system.vercel.app)';
@@ -26,14 +26,15 @@ const flipName = n => {
   return (m ? `${m[2]} ${m[1]}` : String(n || '')).replace(/\s+/g, ' ').trim();
 };
 
-const ROLE = /^(?:storia|testi|testo|soggetto|sceneggiatura|disegni|disegno|illustrazioni|original\s+story|story|art|artwork|di|by|e|and|&)\b[\s:.,&]*/i;
+const ROLE = /^[\s[(]*(?:storia|storie|testi|testo|soggetto|sceneggiatura|disegni|disegno|illustrazioni|opera\s+originale|original\s+story|story|art|artwork|di|by|e|and|&)\b[\s:.,&\])]*/i;
 // "storia e disegni Gege Akutami ; traduzione di X" -> ["Gege Akutami"]
 function namesFrom(resp) {
   const out = [];
   for (let part of String(resp || '').split(/\s*;\s*/)) {
     if (/tradu|adatta|letter|a cura|cura di|revision|curat|editing|translat/i.test(part)) continue;
-    for (let i = 0; i < 6 && ROLE.test(part); i++) part = part.replace(ROLE, '');
-    for (const n of part.split(/\s*(?:,| e | & | and )\s*/)) {
+    for (const raw of part.split(/\s*(?:,| e | & | and )\s*/)) {
+      let n = raw;
+      for (let i = 0; i < 6 && ROLE.test(n); i++) n = n.replace(ROLE, '');
       const clean = n.replace(/[[\]()]/g, '').trim();
       if (clean.length >= 3 && /\p{L}/u.test(clean) && clean.split(/\s+/).length <= 5) out.push(clean);
     }
@@ -68,9 +69,11 @@ const most = list => {
   for (const [v, c] of n) if (c > top) { best = v; top = c; }
   return best;
 };
+// "Modena : Planet Manga, ©2022" -> 2022
+const yearOf = s => { const m = String(s || '').match(/(?:©|\b)(19[5-9]\d|20\d\d)\b/); return m ? Number(m[1]) : null; };
 const uniqNames = list => {
   const seen = new Set();
-  return list.filter(n => { const k = n.toLowerCase().split(/\s+/).sort().join(' '); if (seen.has(k)) return false; seen.add(k); return true; });
+  return list.filter(n => { const k = n.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).sort().join(' '); if (seen.has(k)) return false; seen.add(k); return true; });
 };
 
 async function fromSbn(isbn) {
@@ -89,6 +92,7 @@ async function fromSbn(isbn) {
     volume: most(parsed.map(p => p.volume)),
     authors: uniqNames(parsed.flatMap(p => p.authors)).slice(0, 4),
     publisher: pub ? pub[1].replace(/[[\]]/g, '') : null,
+    year: yearOf(recs[0].pubblicazione),
   };
 }
 
@@ -104,6 +108,7 @@ async function fromOpenLibrary(isbn) {
     volume: p.volume,
     authors: uniqNames((b.authors || []).map(a => flipName(a.name))).slice(0, 4),
     publisher: b.publishers?.[0]?.name || null,
+    year: yearOf(b.publish_date),
   };
 }
 
