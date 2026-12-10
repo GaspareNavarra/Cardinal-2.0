@@ -1,0 +1,47 @@
+// Novità di Cardinal, dalla più recente. Il pannello all'apertura mostra le versioni che l'utente non ha ancora visto;
+// la pagina Sistema › Novità le mostra tutte. A ogni rilascio con cambiamenti che si vedono: una voce nuova in cima
+// (numero più alto) e CACHE di sw.js aumentata, così il telefono scarica la versione nuova.
+// Testi brevi, rivolti a chi usa l'app: cosa può fare ora, non come è fatto.
+export const NEWS = [
+  {
+    v: '1.4', date: '2026-12-10',
+    items: [
+      ['Novità e aggiornamenti', "Quando esce una versione nuova Cardinal te lo dice e si aggiorna con un tocco, senza reinstallare l'app. Poi ti mostra cosa è cambiato."],
+      ['Modalità +18', 'Tieni premuto il logo: si apre una libreria separata per i manga per adulti, che puoi anche unire a quella normale.'],
+      ['Grafica più efficiente', "L'app disegna solo quello che serve: pagine più rapide e scorrimento più fluido, anche con librerie grandi."],
+      ['Fotocamera più precisa', 'Il codice a barre si legge prima e la serie giusta viene riconosciuta più spesso.'],
+    ],
+  },
+  {
+    v: '1.3', date: '2026-12-09',
+    items: [
+      ['Volumi con la fotocamera', 'Inquadra il codice a barre sul retro del volume: Cardinal trova la serie e lo segna.'],
+      ['Liste', 'Volumi mancanti e liste con un nome, da condividere con un link in sola lettura.'],
+      ['Cerca', 'Suggerimenti e generi quando la ricerca è vuota.'],
+      ['iPhone', 'Testata e menu sistemati, niente rimbalzo della pagina.'],
+    ],
+  },
+  {
+    v: '1.2', date: '2026-12-04',
+    items: [
+      ['Benvenuto', 'Una pagina che racconta Cardinal a chi non ha ancora un account.'],
+      ['Privacy e condizioni', "Le regole dell'app in chiaro, e la possibilità di eliminare l'account."],
+      ['Anteprima dei link', 'I link a Cardinal mostrano immagine e descrizione nelle chat.'],
+    ],
+  },
+  {
+    v: '1.1', date: '2026-12-03',
+    items: [
+      ['Accesso con Google', 'E password dimenticata, con le mail in italiano.'],
+      ['Edizione italiana', "Numero dei volumi dell'edizione italiana e copertine dei singoli volumi."],
+      ['Più fluida', 'Animazioni tra le pagine, schermi grandi e posizione ritrovata tornando indietro.'],
+    ],
+  },
+  {
+    v: '1.0', date: '2026-12-01',
+    items: [
+      ['Cardinal', 'I tuoi manga sugli scaffali, volume per volume, salvati sul tuo account.'],
+      ['Profilo', 'Medaglie per le serie complete e obiettivi da sbloccare.'],
+    ],
+  },
+];

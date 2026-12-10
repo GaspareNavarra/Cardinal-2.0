@@ -1,11 +1,13 @@
-// Incrementa CACHE a ogni modifica dei file dell'app, altrimenti l'iPhone tiene la versione vecchia.
-const CACHE = 'cardinal-v53';
+// Incrementa CACHE a ogni modifica dei file dell'app: è così che l'app installata sa che c'è un aggiornamento
+// (chiede di riavviare con un pannello, vedi showUpdate in app.js). Le novità per l'utente stanno in news.js.
+const CACHE = 'cardinal-v69';
 const RUNTIME = 'cardinal-runtime';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'privacy.html', 'fonts.css',
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'news.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'privacy.html', 'fonts.css',
   'fonts/chakra-petch-400-latin-ext.woff2', 'fonts/chakra-petch-400-latin.woff2', 'fonts/chakra-petch-400i-latin-ext.woff2', 'fonts/chakra-petch-400i-latin.woff2', 'fonts/chakra-petch-500-latin-ext.woff2', 'fonts/chakra-petch-500-latin.woff2', 'fonts/chakra-petch-600-latin-ext.woff2', 'fonts/chakra-petch-600-latin.woff2', 'fonts/jetbrains-mono-400-latin-ext.woff2', 'fonts/jetbrains-mono-400-latin.woff2'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' = sempre dal server, mai una copia vecchia dalla cache HTTP del browser
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

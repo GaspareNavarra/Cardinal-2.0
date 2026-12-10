@@ -272,6 +272,8 @@ select.field option { background: var(--deep); }
   border-radius: 4px;
 }
 .run:focus-visible { outline-offset: -2px; }
+/* nella libreria la larghezza la calcola app.js (runInner), uguale con e senza dorsi dentro: scorrendo non salta niente */
+.shelves > .run[data-id] { width: calc(var(--rw) + 28px); }
 
 .spines {
   display: flex; align-items: flex-end; gap: var(--g, 2px);
@@ -680,6 +682,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
 @media (max-width: 560px) {
   :root { --bay: 150px; --plank: 26px; --gap-row: 28px; --t-2xl: 2rem; }
   .run { min-width: 8.2rem; padding: 0 10px; }
+  .shelves > .run[data-id] { width: calc(var(--rw) + 20px); }
   .lib-tools { width: 100%; flex-wrap: wrap; }
   .lib-view { width: 100%; margin-left: 0; }
   .lib-view button { flex: 1; }
@@ -1497,3 +1500,91 @@ button.lst-card { width: 100%; font: inherit; text-align: left; cursor: pointer;
 
 /* i display qui sopra scavalcano l'attributo hidden: questi riquadri si aprono e chiudono con hidden */
 .lst-form[hidden], .lst-rename[hidden], .lst-edit[hidden], .dl-vols[hidden], .lists [hidden] { display: none; }
+
+/* ============================================================
+   MODALITÀ +18 (setNsfw in app.js): l'accento diventa #ff0022 da applySettings
+   ============================================================ */
+/* pressione lunga sul logo: la scritta si riempie dal basso con un'onda in 1,5 s (rosso per entrare, il tuo colore per uscire).
+   Due strati ritagliati sul testo: l'onda (--wave, un SVG fatto in app.js col colore giusto) e sotto il colore normale.
+   L'onda sale con una transizione su background-position-y e intanto scorre di lato con un'animazione su background-position-x. */
+.top .brand { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.top .brand-word {
+  color: transparent;
+  background-image: var(--wave, none), linear-gradient(var(--ink), var(--ink));
+  background-size: 28px 3.2em, 100% 100%;
+  background-repeat: repeat-x, no-repeat;
+  background-position-x: 0, 0;
+  background-position-y: 1em, 0;
+  -webkit-background-clip: text; background-clip: text;
+  transition: background-position-y .35s ease-out;
+}
+.top .brand.arming .brand-word {
+  background-position-y: -.4em, 0;
+  transition: background-position-y 1.5s linear;
+  animation: brand-wave .7s linear infinite;
+}
+@keyframes brand-wave { from { background-position-x: 0, 0; } to { background-position-x: 28px, 0; } }
+
+/* l'allarme: lo sfondo si accende di rosso come un'insegna al neon, due impulsi lenti, poi si spegne piano.
+   Sta dentro .backdrop, quindi dietro a tutto: pannelli e scaffali restano sopra. Si anima solo l'opacità. */
+.bd-alarm {
+  position: absolute; inset: -10%; opacity: 0;
+  background:
+    radial-gradient(55% 40% at 50% 6%, rgba(255, 0, 34, .32), transparent 70%),
+    radial-gradient(60% 45% at 50% 100%, rgba(255, 0, 34, .22), transparent 70%),
+    radial-gradient(35% 60% at 0% 45%, rgba(255, 0, 34, .16), transparent 70%),
+    radial-gradient(35% 60% at 100% 45%, rgba(255, 0, 34, .16), transparent 70%);
+  animation: neon 3.2s ease-in-out forwards;
+}
+@keyframes neon {
+  0% { opacity: 0; } 22% { opacity: 1; } 42% { opacity: .2; } 64% { opacity: .95; } 100% { opacity: 0; }
+}
+/* intanto gli scaffali lontani e il pavimento a griglia si illuminano */
+.backdrop.alarming .bd-stacks, .backdrop.alarming .bd-floor { animation: neon-grid 3.2s ease-in-out; }
+@keyframes neon-grid {
+  22% { opacity: .7; } 42% { opacity: .35; } 64% { opacity: .65; }
+}
+
+/* indicatore durante un cambio di contenuto lento (softSwap): compare solo dopo 180 ms */
+.swap-loader {
+  position: fixed; left: 50%; top: calc(50% + var(--top-h, 0px) / 2); z-index: 25; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+  border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 22%, transparent); border-top-color: var(--accent);
+  box-shadow: 0 0 18px var(--glow); pointer-events: none;
+  animation: sl-spin .8s linear infinite, sl-in .25s ease-out .18s both;
+}
+@keyframes sl-spin { to { transform: rotate(360deg); } }
+@keyframes sl-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* il gettone della modalità: un pallino +18 in testata, toccandolo si esce */
+.nsfw-exit {
+  display: grid; place-items: center; min-width: 38px; height: 26px; padding: 0 8px;
+  border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font-size: var(--t-xs); font-weight: 600; letter-spacing: .02em; cursor: pointer;
+  box-shadow: 0 0 14px var(--glow);
+  transition: transform .15s, box-shadow .2s;
+}
+.nsfw-exit:hover, .nsfw-exit:focus-visible { box-shadow: 0 0 22px var(--glow); transform: scale(1.06); }
+.nsfw-exit:active { transform: scale(.94); }
+.nsfw-merge { min-height: 32px; margin-top: 6px; font-size: var(--t-sm); }
+.nsfw-merge[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.nsfw-dlg p { margin: 0 0 12px; }
+
+/* ---------------- Novità e aggiornamenti ---------------- */
+.news { display: grid; gap: 18px; max-width: 760px; }
+.news .sys-head { margin-bottom: 0; }
+.news > .back { justify-self: start; margin-bottom: -10px; }
+.nw-card { gap: 14px; }
+.nw-card.now { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.nw-ver { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--dim); font-size: var(--t-sm); }
+.nw-v { color: var(--accent); font-size: 13px; line-height: 1; padding: 5px 9px; border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.nw-now { margin-left: auto; color: var(--accent); font-size: var(--t-xs); }
+.nw-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.nw-list li { position: relative; display: grid; gap: 2px; padding-left: 18px; }
+.nw-list li::before { content: ''; position: absolute; left: 2px; top: .5em; width: 6px; height: 6px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent); }
+.nw-list b { font-weight: 600; }
+.nw-list span { color: var(--dim); font-size: var(--t-sm); line-height: 1.45; }
+.news-dlg { width: min(500px, calc(100vw - 24px)); }
+.news-dlg .nw-ver + .nw-list { margin-top: -4px; }
+.news-dlg .hint a, .upd-dlg a { color: var(--accent); }
+.upd-dlg p { margin: 0; }
+.upd-dlg .dl-head { margin: 0; }

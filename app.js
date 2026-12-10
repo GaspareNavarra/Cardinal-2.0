@@ -1,11 +1,13 @@
 // Cardinal: archivio personale dei manga, volume per volume.
 // Dati delle serie da AniList (GraphQL pubblico, niente chiave). Tutto il resto in localStorage.
 
+import { NEWS } from './news.js';
+
 const KEY = 'cardinal-v1';
 const API = 'https://graphql.anilist.co';
 const MOTION = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const DEFAULTS = { accent: '#9D8CFF', glass: 0.5, blur: 16, depth: 0.6, scan: true, boot: true, titles: 'english', faceOut: true, spineArt: true, libSort: 'recent', libFlip: false };
+const DEFAULTS = { accent: '#9D8CFF', glass: 0.5, blur: 16, depth: 0.6, scan: true, boot: true, titles: 'english', faceOut: true, spineArt: true, libSort: 'recent', libFlip: false, nsfwOk: false, nsfwMerge: false };
 const PRESETS = [
   { name: 'Cardinal', hex: '#9D8CFF' },
   { name: 'Sistema', hex: '#5CE1E6' },
@@ -72,6 +74,7 @@ function switchUser(uid) {
     DB = d;
   } else DB = blankDB();
   detail = null;
+  if (NSFW) { NSFW = false; document.documentElement.classList.remove('nsfw'); }
   Object.assign(searchState, { q: '', results: null, error: null, loading: false, genre: null });
   libUI.filter = '';
   shelvesEntered = false;
@@ -110,6 +113,23 @@ const ownedOf = id => DB.series[id]?.owned || [];
 const slotsOf = s => Math.max(totalOf(s) || 0, ...(s.owned?.length ? s.owned : [0]));
 const volWord = n => (n === 1 ? 'volume' : 'volumi');
 
+/* ---------------- Modalità +18 ----------------
+   Una seconda libreria, per i manga per adulti, che non si vede: si apre tenendo premuto il logo (1,5 s).
+   Le serie hanno adult: true (nei dati della serie, salvati online come il resto); ani18 = per adulti secondo AniList.
+   La modalità vive solo in memoria: ogni apertura dell'app riparte in modalità normale.
+   In modalità normale le serie +18 non compaiono da nessuna parte (libreria, numeri, profilo, obiettivi, liste, Cerca);
+   in modalità +18 si vedono solo loro, o tutto insieme con "Unisci le librerie" (DB.settings.nsfwMerge).
+   I link pubblici, il profilo e gli obiettivi contano sempre solo la libreria normale. */
+let NSFW = false;
+const NSFW_RED = '#ff0022';
+const adultOf = s => !!(s?.adult || s?.ani18);
+const shownNow = s => (NSFW ? adultOf(s) || !!DB.settings.nsfwMerge : !adultOf(s));
+const libList = () => Object.values(DB.series).filter(shownNow);
+const cleanList = () => Object.values(DB.series).filter(s => !adultOf(s));
+// le richieste ad AniList: in modalità normale niente contenuti per adulti; in modalità +18 tendenze e generi solo per adulti
+const aniAdult = (q, only) => (NSFW ? q.replace('isAdult: false', only ? 'isAdult: true' : '').replace(/,\s*,/g, ',') : q);
+const aniKey18 = k => (NSFW ? `18:${k}` : k);
+
 function cleanDesc(raw) {
   if (!raw) return '';
   const withBreaks = raw.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n');
@@ -124,7 +144,7 @@ function luminance(hex) {
 }
 
 /* ---------------- AniList ---------------- */
-const FIELDS = `id title { romaji english native } format status volumes chapters startDate { year } coverImage { large extraLarge color }`;
+const FIELDS = `id isAdult title { romaji english native } format status volumes chapters startDate { year } coverImage { large extraLarge color }`;
 const Q_SEARCH = `query ($q: String) { Page(page: 1, perPage: 30) { media(search: $q, type: MANGA, sort: SEARCH_MATCH, isAdult: false) { ${FIELDS} } } }`;
 const Q_DETAIL = `query ($id: Int) { Media(id: $id, type: MANGA) { ${FIELDS} endDate { year } description(asHtml: false) genres averageScore siteUrl
   staff(perPage: 8, sort: RELEVANCE) { edges { role node { name { full } } } } } }`;
@@ -328,6 +348,7 @@ function fromMedia(m) {
     thumb: m.coverImage?.large || null,
     color: m.coverImage?.color || null,
   };
+  if ('isAdult' in m) s.ani18 = !!m.isAdult;
   if ('description' in m) {
     s.description = cleanDesc(m.description);
     s.genres = m.genres || [];
@@ -345,7 +366,7 @@ function fromMedia(m) {
 /* ---------------- Libreria: operazioni ---------------- */
 function ensureInLib(s) {
   if (!DB.series[s.id]) {
-    DB.series[s.id] = { ...s, owned: [], totalOverride: null, addedAt: Date.now() };
+    DB.series[s.id] = { ...s, owned: [], totalOverride: null, addedAt: Date.now(), ...(NSFW || s.ani18 ? { adult: true } : {}) };
     touch(s.id);
     return true;
   }
@@ -399,7 +420,7 @@ function toast(msg, action) {
 }
 
 function updateTopStat() {
-  const list = Object.values(DB.series);
+  const list = libList();
   const vols = list.reduce((n, s) => n + (s.owned?.length || 0), 0);
   $('#top-stat').innerHTML = list.length
     ? `<b>${list.length}</b> serie<br><b>${vols}</b> ${volWord(vols)}`
@@ -408,8 +429,9 @@ function updateTopStat() {
 
 function applySettings() {
   const st = DB.settings, r = document.documentElement.style;
-  r.setProperty('--accent', st.accent);
-  r.setProperty('--on-accent', luminance(st.accent) > .28 ? '#0A0B1A' : '#F4F3FF');
+  const accent = NSFW ? NSFW_RED : st.accent;
+  r.setProperty('--accent', accent);
+  r.setProperty('--on-accent', luminance(accent) > .28 ? '#0A0B1A' : '#F4F3FF');
   r.setProperty('--glass-a', st.glass);
   r.setProperty('--blur', st.blur + 'px');
   r.setProperty('--depth', st.depth);
@@ -445,7 +467,7 @@ const ICON = {
    Se nel frattempo è cambiato qualcosa che la libreria mostra (volumi segnati, sincronizzazione…) si ricostruisce. */
 let page = null, libKept = null; // libKept = { el, sig }
 const LIB_FIELDS = ['id', 'titleRomaji', 'titleEnglish', 'titleNative', 'color', 'thumb', 'cover', 'owned', 'read', 'totalOverride', 'apiVolumes', 'addedAt'];
-const libSig = () => JSON.stringify([UID, DB.settings, Object.values(DB.series).map(s => [...LIB_FIELDS.map(k => s[k]), itOf(s.id)?.vols])]);
+const libSig = () => JSON.stringify([UID, NSFW, DB.settings, Object.values(DB.series).map(s => [...LIB_FIELDS.map(k => s[k]), itOf(s.id)?.vols])]);
 function newView() {
   const el = document.createElement('main');
   el.id = 'view'; el.tabIndex = -1;
@@ -483,11 +505,11 @@ function route() {
   if (!signedIn() && !GUEST.includes(a)) { a = knownHere() ? 'accesso' : 'benvenuto'; b = undefined; history.replaceState(history.state, '', `#/${a}`); }
   if (signedIn() && a === 'accesso') { history.replaceState(null, '', '#/profilo'); a = 'profilo'; }
   if (signedIn() && a === 'benvenuto') { history.replaceState(null, '', '#/'); a = ''; }
-  const next = a === 'manga' && b ? 'manga' : ['cerca', 'liste', 'sistema', 'accesso', 'profilo', 'benvenuto', 's'].includes(a) ? a : 'lib';
+  const next = a === 'manga' && b ? 'manga' : ['cerca', 'liste', 'sistema', 'novita', 'accesso', 'profilo', 'benvenuto', 's'].includes(a) ? a : 'lib';
   if (page === 'lib' && next === 'manga' && !libUI.filter && $('#shelves .run', view)) keepLibrary();
   else if (next !== 'lib' && next !== 'manga') dropKept();
   page = next;
-  $$('.nav a').forEach(l => l.toggleAttribute('aria-current', l.dataset.nav === (a === 'manga' ? '' : a)));
+  $$('.nav a').forEach(l => l.toggleAttribute('aria-current', l.dataset.nav === (a === 'manga' ? '' : a === 'novita' ? 'sistema' : a)));
   $$('.nav a').forEach(l => l.hasAttribute('aria-current') && l.setAttribute('aria-current', 'page'));
   const bare = GUEST.includes(a) && !(a === 's' && signedIn()); // un link pubblico aperto da dentro tiene testata e menu
   document.body.classList.toggle('auth-page', bare); // prima di misurare: sulla pagina di accesso il menu è nascosto
@@ -497,6 +519,7 @@ function route() {
   else if (a === 'manga' && b) renderDetail(Number(b));
   else if (a === 'liste') renderLists(b);
   else if (a === 'sistema') renderSettings();
+  else if (a === 'novita') renderNews();
   else if (a === 'accesso') renderAuth();
   else if (a === 'benvenuto') renderWelcome();
   else if (a === 'profilo') renderProfile();
@@ -676,10 +699,11 @@ function sliceOf(n, w, h, i) {
   return { size: 'auto 100%', x: (((imgW - n * w) / 2 + (i - 1) * w) / (imgW - w)) * 100 };
 }
 
+const spineW = n => (n <= 12 ? 28 : n <= 24 ? 22 : n <= 48 ? 14 : n <= 90 ? 9 : 6);
 function spinesHTML(s) {
   const owned = new Set(s.owned || []), read = new Set(s.read || []);
   const n = slotsOf(s);
-  const w = n <= 12 ? 28 : n <= 24 ? 22 : n <= 48 ? 14 : n <= 90 ? 9 : 6;
+  const w = spineW(n);
   const cls = w < 20 ? (w < 12 ? ' thin hair' : ' thin') : '';
   const art = DB.settings.spineArt && s.cover;
   const title = esc(titleOf(s));
@@ -704,22 +728,72 @@ function runStyle(s, k) {
   return `--c:${esc(s.color || DB.settings.accent)};--h:${spineH(s)}px;--g:${n > 60 ? 1 : 2}px;--cover:${esc(cssUrl(s.thumb || s.cover))};--art:${esc(cssUrl(s.cover || s.thumb))};--k:${k}`;
 }
 
+/* ---------------- Scaffali a contenitori dinamici ----------------
+   Ogni serie sullo scaffale è un guscio leggero (link, titolo, conteggio) largo quanto lo sarebbe con i dorsi dentro:
+   la larghezza si calcola qui (runInner), senza misurare la pagina. I dorsi e la copertina in vetrina (centinaia di
+   elementi) entrano solo quando la serie si avvicina allo schermo e si tolgono quando si allontana, come in una lista
+   che ricicla le righe: con centinaia di serie la libreria si apre e si ridisegna subito e scorre leggera.
+   Le mensole del primo schermo si riempiono subito, così non si vedono mai vuote. */
+let measureCtx = null;
+const textW = (t, font) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = font; return measureCtx.measureText(t).width; };
+function runInner(s, count, medal) {
+  const n = slotsOf(s);
+  const g = n > 60 ? 1 : 2; // spazio tra i dorsi (anche tra copertina in vetrina e primo dorso)
+  const spines = n ? n * spineW(n) + (n - 1) * g : 22;
+  const face = DB.settings.faceOut && (s.thumb || s.cover) ? spineH(s) * 2 / 3 + 10 + g : 0;
+  // etichetta: titolo intero (.tag-t, .78rem) + medaglia + conteggio (.tag-n, 11px), con i loro spazi; rem come in styles.css.
+  // 4 px in più: la misura del canvas può stare un pelo sotto quella della pagina (meglio un filo d'aria che il titolo tagliato)
+  const rem = Math.min(18, Math.max(16, innerWidth * .0025 + 12.5));
+  const tag = 8 + textW(titleOf(s), `500 ${rem * .78}px "Chakra Petch", system-ui, sans-serif`) + 8 + (medal ? 26 : 0) + textW(count, '11px "JetBrains Mono", ui-monospace, monospace');
+  return Math.ceil(Math.max(spines + face, tag));
+}
+function fillRun(el) {
+  if (el.dataset.full) return;
+  const s = DB.series[el.dataset.id]; if (!s) return;
+  el.firstElementChild.innerHTML = faceHTML(s) + (spinesHTML(s) || '<span class="spine ghost" style="--w:22px"><i class="sp-n">?</i></span>');
+  el.dataset.full = '1';
+}
+function emptyRun(el) {
+  if (!el.dataset.full) return;
+  el.firstElementChild.textContent = '';
+  delete el.dataset.full;
+}
+let shelfIO = null;
+function watchRuns(box, widths) {
+  shelfIO?.disconnect();
+  // il primo schermo subito: righe che ci stanno in altezza (+2) per la larghezza della finestra (stima per eccesso)
+  const budget = innerWidth * (Math.ceil(innerHeight / 180) + 2);
+  let used = 0;
+  for (const [k, el] of [...box.children].entries()) { if (used > budget) break; fillRun(el); used += widths[k] + 28; }
+  shelfIO = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      // la libreria tenuta da parte (main.kept) risulta invisibile: non va svuotata, al ritorno deve essere com'era
+      if (e.target.closest('.kept')) continue;
+      if (e.isIntersecting) fillRun(e.target); else emptyRun(e.target);
+    }
+  }, { rootMargin: '900px 0px' });
+  for (const el of box.children) shelfIO.observe(el);
+}
+
 function renderLibrary() {
   if (restoreLibrary()) return; // tornando da una scheda: la libreria era solo nascosta
-  const all = Object.values(DB.series);
+  const all = libList();
+  const libName = NSFW ? 'Libreria +18' : 'Libreria';
+  const mergeBtn = NSFW ? `<button class="btn ghost nsfw-merge" type="button" id="nsfw-merge" aria-pressed="${!!DB.settings.nsfwMerge}">${DB.settings.nsfwMerge ? 'Librerie unite' : 'Unisci le librerie'}</button>` : '';
   const vols = all.reduce((n, s) => n + s.owned.length, 0);
 
   if (!all.length) {
     view.innerHTML = `
       <section class="lib">
-        <div class="lib-head"><div><h1 class="h-title">Libreria</h1></div></div>
+        <div class="lib-head"><div><h1 class="h-title">${libName}</h1>${mergeBtn}</div></div>
         <div class="empty glass">
           <div class="ghost-row" aria-hidden="true">${[1, 2, 3, 4, 5].map(i => `<span class="spine ghost" style="--h:${70 + i * 9}px;--w:24px"><i class="sp-n">${i}</i></span>`).join('')}</div>
-          <h2>Gli scaffali sono vuoti</h2>
-          <p>Cerca un manga e segna i volumi che hai già, anche se sono sparsi: l'1, il 2, l'8 e il 12 vanno benissimo.</p>
+          <h2>${NSFW ? 'La libreria +18 è vuota' : 'Gli scaffali sono vuoti'}</h2>
+          <p>${NSFW ? 'Qui stanno solo i manga per adulti, separati dalla libreria principale. Quello che aggiungi da Cerca in questa modalità finisce qui.' : "Cerca un manga e segna i volumi che hai già, anche se sono sparsi: l'1, il 2, l'8 e il 12 vanno benissimo."}</p>
           <a class="btn primary" href="#/cerca">Cerca un manga</a>
         </div>
       </section>`;
+    bindMerge();
     return;
   }
 
@@ -727,7 +801,7 @@ function renderLibrary() {
     <section class="lib">
       <div class="lib-head">
         <div>
-          <h1 class="h-title">Libreria</h1>
+          <h1 class="h-title">${libName}</h1>${mergeBtn}
           <p class="sub">${all.length} serie e ${vols} ${volWord(vols)} sugli scaffali</p>
         </div>
         <div class="lib-view seg glass" role="group" aria-label="Aspetto dello scaffale">
@@ -755,12 +829,13 @@ function renderLibrary() {
     $$('[data-look]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     drawShelves();
   }));
+  bindMerge();
   drawShelves();
 }
 
 function drawShelves() {
   const q = libUI.filter.trim().toLowerCase();
-  let list = Object.values(DB.series).filter(s => !q || [s.titleEnglish, s.titleRomaji, s.titleNative].some(t => t && t.toLowerCase().includes(q)));
+  let list = libList().filter(s => !q || [s.titleEnglish, s.titleRomaji, s.titleNative].some(t => t && t.toLowerCase().includes(q)));
   const ratio = s => s.owned.length / (slotsOf(s) || 1);
   const sorters = {
     recent: (a, b) => (b.addedAt || 0) - (a.addedAt || 0),
@@ -776,15 +851,20 @@ function drawShelves() {
     box.innerHTML = `<p class="sub" style="padding:20px 0">Nessuna serie contiene “${esc(libUI.filter)}”.</p>`;
     return;
   }
+  const widths = [];
   box.innerHTML = list.map((s, k) => {
     const total = totalOf(s);
     const count = total ? `${s.owned.length}/${total}` : `${s.owned.length}`;
-    const label = `${titleOf(s)}: ${s.owned.length} ${volWord(s.owned.length)}${total ? ` su ${total}` : ''}${medalOf(s) ? `, medaglia ${MEDAL[medalOf(s)].name}` : ''}`;
-    return `<a class="run" href="#/manga/${s.id}" style="${runStyle(s, k)}" aria-label="${esc(label)}" title="${esc(titleOf(s))}">
-      <span class="spines">${faceHTML(s)}${spinesHTML(s) || `<span class="spine ghost" style="--w:22px"><i class="sp-n">?</i></span>`}</span>
-      <span class="tag"><span class="tag-t">${esc(titleOf(s))}</span>${medalOf(s) ? medalHTML(medalOf(s), 'mini') : ''}<span class="tag-n mono">${count}</span></span>
+    const medal = medalOf(s);
+    const label = `${titleOf(s)}: ${s.owned.length} ${volWord(s.owned.length)}${total ? ` su ${total}` : ''}${medal ? `, medaglia ${MEDAL[medal].name}` : ''}`;
+    const rw = widths[k] = runInner(s, count, medal);
+    // guscio: i dorsi li mette fillRun quando la serie è vicina allo schermo
+    return `<a class="run" href="#/manga/${s.id}" data-id="${s.id}" style="${runStyle(s, k)};--rw:${rw}px" aria-label="${esc(label)}" title="${esc(titleOf(s))}">
+      <span class="spines"></span>
+      <span class="tag"><span class="tag-t">${esc(titleOf(s))}</span>${medal ? medalHTML(medal, 'mini') : ''}<span class="tag-n mono">${count}</span></span>
     </a>`;
   }).join('');
+  watchRuns(box, widths);
   if (!shelvesEntered && MOTION) {
     box.classList.add('enter');
     setTimeout(() => box.classList.remove('enter'), 1500 + Math.min(list.length, 12) * 60);
@@ -808,13 +888,15 @@ const GENRES = [
   ['Psychological', 'Psicologico'], ['Horror', 'Horror'], ['Sci-Fi', 'Fantascienza'], ['Sports', 'Sport'],
   ['Supernatural', 'Soprannaturale'], ['Thriller', 'Thriller'], ['Mecha', 'Mecha'], ['Music', 'Musica'],
 ];
-const genreName = g => GENRES.find(x => x[0] === g)?.[1] || g;
+const GENRES18 = [['Hentai', 'Hentai'], ['Ecchi', 'Ecchi']];
+const genresNow = () => (NSFW ? [...GENRES18, ...GENRES] : GENRES);
+const genreName = g => genresNow().find(x => x[0] === g)?.[1] || g;
 const Q_TREND = `query { Page(page: 1, perPage: 18) { media(type: MANGA, sort: TRENDING_DESC, isAdult: false, countryOfOrigin: JP) { ${FIELDS} } } }`;
 const Q_GENRE = `query ($g: String) { Page(page: 1, perPage: 30) { media(type: MANGA, genre: $g, sort: POPULARITY_DESC, isAdult: false, countryOfOrigin: JP) { ${FIELDS} } } }`;
 const Q_RECS = `query ($id: Int) { Media(id: $id, type: MANGA) { recommendations(page: 1, perPage: 20, sort: RATING_DESC) { nodes { mediaRecommendation { ${FIELDS} type isAdult } } } } }`;
 
 const RECENT_MAX = 8;
-const recentKey = () => `cardinal-recent:${UID}`;
+const recentKey = () => `cardinal-recent${NSFW ? 18 : ''}:${UID}`; // le ricerche +18 a parte: in modalità normale non si vedono
 const recentQs = () => { const v = readJSON(recentKey()); return Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, RECENT_MAX) : []; };
 function rememberQ(q) {
   q = q.trim(); if (q.length < 2 || !UID) return;
@@ -840,7 +922,7 @@ function renderSearch() {
     searchState.q = input.value; searchState.genre = null;
     clearTimeout(searchTimer);
     // ricerca già fatta di recente: subito, senza aspettare che finisci di scrivere
-    searchTimer = setTimeout(runSearch, aniFresh(aniGet('search', input.value)) ? 0 : 450);
+    searchTimer = setTimeout(runSearch, aniFresh(aniGet('search', aniKey18(input.value))) ? 0 : 450);
   });
   $('#search-form').addEventListener('submit', e => { e.preventDefault(); clearTimeout(searchTimer); rememberQ(searchState.q); runSearch(); input.blur(); });
   $('#scan-open').addEventListener('click', e => openScanner(e.currentTarget));
@@ -855,10 +937,10 @@ async function runSearch() {
   if (!g && q.length < 2) { searchState.results = null; searchState.error = null; drawResults(); return; }
   const seq = ++searchSeq;
   const key = g ? `§genre:${g}` : q;
-  const known = aniFresh(aniGet('search', key));
+  const known = aniFresh(aniGet('search', aniKey18(key)));
   if (!known) { searchState.loading = true; searchState.error = null; drawResults(); }
   try {
-    const { data: d } = g ? await aniQuery('search', key, Q_GENRE, { g }) : await aniQuery('search', q, Q_SEARCH, { q });
+    const { data: d } = g ? await aniQuery('search', aniKey18(key), aniAdult(Q_GENRE, true), { g }) : await aniQuery('search', aniKey18(q), aniAdult(Q_SEARCH), { q });
     if (seq !== searchSeq) return;
     searchState.error = null;
     searchState.results = d.Page.media.map(fromMedia);
@@ -924,7 +1006,7 @@ function drawResults() {
 
 /* ---------------- Da scoprire (pagina Cerca vuota) ---------------- */
 // la serie da cui partono i consigli: l'ultima aggiunta in libreria
-const recSeed = () => Object.values(DB.series).filter(s => s.id > 0).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))[0] || null;
+const recSeed = () => libList().filter(s => s.id > 0).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))[0] || null;
 const discoverData = { trend: null, recs: null, recId: null, trendErr: false, recsErr: false };
 
 // file che scorrono di lato: niente barra, una freccia per lato che fa scorrere di quasi una schermata.
@@ -976,7 +1058,7 @@ function drawDiscover(on) {
     ${strip('dsc-trend', 'Di tendenza adesso', discoverData.trend, discoverData.trendErr && !discoverData.trend)}
     <section class="dsc-sec" aria-labelledby="dsc-genre-h">
       <div class="dsc-head"><h2 class="h-sec" id="dsc-genre-h">Esplora per genere</h2></div>
-      <div class="chips genres">${GENRES.map(([g, it]) => `<button class="chip" type="button" data-genre="${esc(g)}">${esc(it)}</button>`).join('')}</div>
+      <div class="chips genres">${genresNow().map(([g, it]) => `<button class="chip" type="button" data-genre="${esc(g)}">${esc(it)}</button>`).join('')}</div>
     </section>`;
   $$('[data-q]', box).forEach(b => b.addEventListener('click', () => {
     const input = $('#q'); input.value = b.dataset.q; searchState.q = b.dataset.q; searchState.genre = null;
@@ -998,17 +1080,19 @@ async function loadDiscover() {
   const needRecs = seed && discoverData.recId !== seed.id;
   if (discoverBusy || (!needTrend && !needRecs)) return;
   discoverBusy = true;
+  const mode = NSFW; // cambiando modalità a metà, le risposte vecchie non servono più
+  const sameMode = fn => (...a) => { if (NSFW === mode) fn(...a); };
   const jobs = [];
-  if (needTrend) jobs.push(aniQuery('search', '§trend', Q_TREND, {})
-    .then(({ data }) => { discoverData.trend = data.Page.media.map(fromMedia); }, () => { discoverData.trendErr = true; }));
+  if (needTrend) jobs.push(aniQuery('search', aniKey18('§trend'), aniAdult(Q_TREND, true), {})
+    .then(sameMode(({ data }) => { discoverData.trend = data.Page.media.map(fromMedia); }), sameMode(() => { discoverData.trendErr = true; })));
   if (needRecs) jobs.push(aniQuery('search', `§rec:${seed.id}`, Q_RECS, { id: seed.id })
-    .then(({ data }) => {
+    .then(sameMode(({ data }) => {
       const seen = new Set();
       discoverData.recs = (data.Media?.recommendations?.nodes || []).map(n => n.mediaRecommendation)
-        .filter(m => m && m.type === 'MANGA' && !m.isAdult && !seen.has(m.id) && seen.add(m.id))
+        .filter(m => m && m.type === 'MANGA' && (NSFW || !m.isAdult) && !seen.has(m.id) && seen.add(m.id))
         .map(fromMedia).filter(s => !DB.series[s.id]).slice(0, 15);
       discoverData.recId = seed.id; discoverData.recsErr = false;
-    }, () => { discoverData.recsErr = true; discoverData.recId = seed.id; discoverData.recs = null; }));
+    }), sameMode(() => { discoverData.recsErr = true; discoverData.recId = seed.id; discoverData.recs = null; })));
   await Promise.all(jobs);
   discoverBusy = false;
   await afterPageChange();
@@ -1100,7 +1184,7 @@ function isbnScore(s, info, why, hits = 1) {
 
 // Le serie che potrebbero essere quella del volume, la più probabile per prima.
 async function isbnCandidates(info) {
-  const lib = Object.values(DB.series);
+  const lib = libList();
   const out = new Map();
   const add = (s, why) => {
     if (!s) return;
@@ -1129,7 +1213,7 @@ async function isbnCandidates(info) {
     tasks.push(staff(name).then(st => st || (last.length >= 3 && last !== name.trim() ? staff(last) : null)).then(st => {
       // solo le opere sue: AniList elenca anche quelle dove ha fatto da assistente o traduttore
       const own = (st?.staffMedia?.edges || []).filter(e => !/assist|translat|letter|edit|touch|cooperat|special thanks/i.test(e.staffRole || ''));
-      return { kind: 'author', list: own.map(e => fromMedia(e.node)) };
+      return { kind: 'author', list: own.filter(e => NSFW || !e.node.isAdult).map(e => fromMedia(e.node)) };
     }));
   }
   const res = (await Promise.allSettled(tasks)).filter(r => r.status === 'fulfilled').map(r => r.value);
@@ -1557,6 +1641,11 @@ function backButton() {
 
 function drawDetail() {
   const { s, loading, error, id } = detail;
+  if (!NSFW && (adultOf(DB.series[id]) || adultOf(s))) {
+    view.innerHTML = `${backButton()}
+      <div class="empty glass"><h2>Contenuto non disponibile</h2><p>Questa serie non si può aprire da qui.</p><a class="btn primary" href="#/">Vai alla libreria</a></div>`;
+    bindBack(); return;
+  }
   if (!s) {
     view.innerHTML = `${backButton()}
       <div class="d-hero"><div class="holo"><div class="skeleton" style="aspect-ratio:2/3;border-radius:2px"></div></div>
@@ -1600,6 +1689,7 @@ function drawDetail() {
               ? `<span class="btn" aria-disabled="true">${ICON.check}In libreria</span><button class="btn danger" type="button" id="remove">Rimuovi dalla libreria</button>`
               : `<button class="btn primary" type="button" id="add">${ICON.plus}Aggiungi alla libreria</button>`}
             <button class="btn" type="button" id="to-list">${ICON.list}${listsWith(id).length ? 'Nelle tue liste' : 'Aggiungi a una lista'}</button>
+            ${NSFW && lib && !cur.ani18 ? `<button class="btn ghost" type="button" id="move18">${lib.adult ? 'Sposta nella libreria normale' : 'Sposta nella libreria +18'}</button>` : ''}
           </div>
           <section class="plot">
             <h2>Trama</h2>
@@ -1626,6 +1716,12 @@ function drawDetail() {
     toast('Rimosso dalla libreria', { label: 'Annulla', run: () => { DB.series[id] = backup; touch(id); save(); updateTopStat(); if (detail?.id === id) drawDetail(); } });
   });
   $('#more')?.addEventListener('click', () => { detail.expanded = !detail.expanded; drawDetail(); });
+  $('#move18')?.addEventListener('click', () => {
+    const it = DB.series[id]; if (!it) return;
+    if (it.adult) delete it.adult; else it.adult = true;
+    touch(id); save(); updateTopStat(); drawDetail();
+    toast(it.adult ? 'Spostata nella libreria +18' : 'Spostata nella libreria normale');
+  });
   $('#to-list').addEventListener('click', e => openListDialog(cur, e.currentTarget));
   drawVolumes();
   drawCovers();
@@ -1875,6 +1971,7 @@ function renderSettings() {
         <h1 class="h-title">Sistema</h1>
         <p class="sub">Colori, trasparenza e dati dell'archivio. Le modifiche si applicano subito.</p>
       </div>
+      ${NSFW ? nsfwCardHTML() : ''}
 
 
       <div class="sys-card glass">
@@ -1934,6 +2031,15 @@ function renderSettings() {
         </div>
         <p class="hint">Dati delle serie e trame da AniList.co, in inglese.</p>
       </div>
+
+      <div class="sys-card glass">
+        <h2>Novità</h2>
+        <p>Stai usando Cardinal ${NEWS[0].v}, del ${newsDate(NEWS[0].date)}. Gli aggiornamenti arrivano da soli: quando ce n'è uno, Cardinal ti chiede di riavviarla.</p>
+        <div class="row">
+          <a class="btn primary" href="#/novita">Leggi le novità</a>
+          <button class="btn" type="button" id="upd-check">Cerca aggiornamenti</button>
+        </div>
+      </div>
     </section>`;
 
   const setOut = () => {
@@ -1955,9 +2061,17 @@ function renderSettings() {
   });
   ['glass', 'blur', 'depth'].forEach(k => $('#s-' + k).addEventListener('input', e => commitSetting(k, +e.target.value)));
   $('#s-face').addEventListener('change', e => commitSetting('faceOut', e.target.checked));
+  bindNsfwCard();
   $('#s-art').addEventListener('change', e => commitSetting('spineArt', e.target.checked));
   $('#s-scan').addEventListener('change', e => commitSetting('scan', e.target.checked));
   $('#s-boot').addEventListener('change', e => commitSetting('boot', e.target.checked));
+  $('#upd-check').addEventListener('click', e => {
+    const b = e.currentTarget; b.disabled = true;
+    checkUpdate(true).then(r => {
+      b.disabled = false;
+      toast(r === null ? 'Non riesco a controllare: sei offline?' : r ? "C'è un aggiornamento: lo sto scaricando" : "Hai già l'ultima versione");
+    });
+  });
   $$('[data-titles]').forEach(b => b.addEventListener('click', () => commitSetting('titles', b.dataset.titles, true)));
 
   $('#export').addEventListener('click', () => {
@@ -2461,6 +2575,7 @@ function onRemoteChange() {
   if (h.startsWith('#/profilo')) { if (!profileEditing) renderProfile(); }
   else if (h.startsWith('#/manga/') && detail) drawDetail();
   else if (h.startsWith('#/sistema')) renderSettings();
+  else if (h.startsWith('#/novita')) return;
   else if (h.startsWith('#/liste')) { if (!listEditing()) renderLists(h.split('/')[2]); }
   else if (h.startsWith('#/s/')) return; // link pubblico: mostra la copia online, non la libreria
   else if (!h.startsWith('#/cerca')) renderLibrary();
@@ -2487,24 +2602,26 @@ function fmtRanges(arr) {
 }
 const volsLabel = v => `${v.length === 1 ? 'Volume' : 'Volumi'} ${fmtRanges(v)}`;
 const missingOf = s => { const t = totalOf(s); if (!t) return null; const own = new Set(s.owned || []), out = []; for (let i = 1; i <= t; i++) if (!own.has(i)) out.push(i); return out; };
-function missingData() {
+function missingData(list = libList()) {
   const rows = [], unknown = [];
-  for (const s of Object.values(DB.series)) { const m = missingOf(s); if (m == null) unknown.push(s); else if (m.length) rows.push({ s, vols: m }); }
+  for (const s of list) { const m = missingOf(s); if (m == null) unknown.push(s); else if (m.length) rows.push({ s, vols: m }); }
   const byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b), 'it');
   rows.sort((a, b) => byTitle(a.s, b.s)); unknown.sort(byTitle);
   return { rows, unknown, vols: rows.reduce((n, r) => n + r.vols.length, 0) };
 }
 
-const itemSnap = s => ({ id: Number(s.id), titleRomaji: s.titleRomaji || null, titleEnglish: s.titleEnglish || null, titleNative: s.titleNative || null, thumb: s.thumb || s.cover || null, color: s.color || null });
+const itemSnap = s => ({ ...(adultOf(s) ? { adult: true } : {}), id: Number(s.id), titleRomaji: s.titleRomaji || null, titleEnglish: s.titleEnglish || null, titleNative: s.titleNative || null, thumb: s.thumb || s.cover || null, color: s.color || null });
 // se la serie è in libreria, titoli e copertina vengono da lì (più aggiornati della copia nella voce)
 const itemSeries = it => ({ ...it, ...(DB.series[it.id] ? itemSnap(DB.series[it.id]) : {}) });
+const itemsNow = l => l.items.filter(it => NSFW || !adultOf(itemSeries(it)));
 const itemVols = it => (it.vols?.length ? volsLabel(it.vols) : 'Tutta la serie');
 const listsWith = id => Object.values(DB.lists).filter(l => l.items.some(i => i.id === Number(id)));
 const listsSorted = () => Object.values(DB.lists).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 function countText(l) {
-  if (!l.items.length) return 'Vuota';
-  const v = l.items.reduce((n, i) => n + (i.vols?.length || 0), 0);
-  return `${l.items.length} serie${v ? `, ${v} ${volWord(v)} scelti` : ''}`;
+  const items = itemsNow(l);
+  if (!items.length) return 'Vuota';
+  const v = items.reduce((n, i) => n + (i.vols?.length || 0), 0);
+  return `${items.length} serie${v ? `, ${v} ${volWord(v)} scelti` : ''}`;
 }
 // un campo della pagina è in uso: la sincronizzazione non ridisegna sopra quello che stai scrivendo
 const listEditing = () => !!document.activeElement?.matches?.('main#view input, dialog input');
@@ -2537,7 +2654,7 @@ const listBack = () => `<a class="btn ghost back" href="#/liste">${ICON.back}Lis
 const ghostIcon = () => [1, 2, 3, 4].map(i => `<span class="spine${i % 2 ? '' : ' ghost'}" style="--c:var(--accent);--h:${30 + i * 4}px;--w:9px"></span>`).join('');
 
 function renderListsHome() {
-  const md = missingData(), lists = listsSorted(), none = !Object.keys(DB.series).length;
+  const md = missingData(), lists = listsSorted(), none = !libList().length;
   view.innerHTML = `
     <section class="lists">
       <div class="lst-intro">
@@ -2586,7 +2703,7 @@ function createList(name) {
   return id;
 }
 function listCardHTML(l) {
-  const thumbs = l.items.slice(0, 4).map(itemSeries)
+  const thumbs = itemsNow(l).slice(0, 4).map(itemSeries)
     .map(s => s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy" decoding="async">` : `<i style="--c:${esc(s.color || 'var(--accent)')}"></i>`).join('');
   return `<a class="lst-card glass" href="#/liste/${esc(l.id)}">
     <span class="lst-thumbs" aria-hidden="true">${thumbs || ghostIcon()}</span>
@@ -2627,7 +2744,7 @@ function renderListPage(id) {
     view.innerHTML = `${listBack()}<div class="empty glass"><h2>Lista non trovata</h2><p>Forse l'hai eliminata, anche da un altro dispositivo.</p><a class="btn primary" href="#/liste">Torna alle liste</a></div>`;
     return;
   }
-  const items = l.items.map(itemSeries);
+  const shownItems = itemsNow(l), items = shownItems.map(itemSeries);
   const tools = it => {
     const t = esc(titleOf(itemSeries(it)));
     return `<div class="lst-tools">
@@ -2659,11 +2776,11 @@ function renderListPage(id) {
         </div>
       </div>
       ${items.length
-        ? `<ul class="lst-items">${l.items.map((it, k) => itemRowHTML(items[k], itemVols(it), null, tools(it))).join('')}</ul>`
+        ? `<ul class="lst-items">${shownItems.map((it, k) => itemRowHTML(items[k], itemVols(it), null, tools(it))).join('')}</ul>`
         : `<div class="empty glass lst-empty"><h2>La lista è vuota</h2><p>Apri una serie, dalla libreria o da Cerca, e tocca «Aggiungi a una lista».</p><a class="btn primary" href="#/cerca">Cerca un manga</a></div>`}
     </section>`;
 
-  bindTextTools(() => listText(l.name, l.items.map(it => ({ t: titleOf(itemSeries(it)), v: it.vols?.length ? `${it.vols.length === 1 ? 'volume' : 'volumi'} ${fmtRanges(it.vols)}` : 'tutta la serie' }))), from => openShareDialog('list', id, l.name, from));
+  bindTextTools(() => listText(l.name, itemsNow(l).map(it => ({ t: titleOf(itemSeries(it)), v: it.vols?.length ? `${it.vols.length === 1 ? 'volume' : 'volumi'} ${fmtRanges(it.vols)}` : 'tutta la serie' }))), from => openShareDialog('list', id, l.name, from));
   const renaming = on => { $('#lst-h').hidden = on; $('#lst-rename').hidden = !on; $('#lst-ren').hidden = on; if (on) $('#lst-rn').select(); else $('#lst-ren').focus(); };
   $('#lst-ren').addEventListener('click', () => renaming(true));
   $('#lst-rn-x').addEventListener('click', () => renaming(false));
@@ -2787,13 +2904,13 @@ function shareData(kind, listId) {
   const p = profileOf();
   const owner = { name: p.name, tag: p.tag || null, avatar: p.avatar || null };
   const row = s => ({ id: Number(s.id), t: titleOf(s), th: s.thumb || s.cover || null, c: s.color || null });
-  if (kind === 'missing') return { owner, rows: missingData().rows.map(r => ({ ...row(r.s), v: r.vols })) };
+  if (kind === 'missing') return { owner, rows: missingData(cleanList()).rows.map(r => ({ ...row(r.s), v: r.vols })) };
   if (kind === 'library') {
-    const all = Object.values(DB.series).sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'it'));
+    const all = cleanList().sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'it'));
     return { owner, rows: all.map(s => ({ ...row(s), n: totalOf(s) || null, o: s.owned || [], r: s.read || [] })) };
   }
   const l = DB.lists[listId]; if (!l) return null;
-  return { owner, name: l.name, rows: l.items.map(it => ({ ...row(itemSeries(it)), v: it.vols?.length ? it.vols : null })) };
+  return { owner, name: l.name, rows: l.items.filter(it => !adultOf(itemSeries(it))).map(it => ({ ...row(itemSeries(it)), v: it.vols?.length ? it.vols : null })) };
 }
 
 function openShareDialog(kind, listId, title, from) {
@@ -2969,7 +3086,7 @@ function profileOf() {
 
 function libStats() {
   let vols = 0, series = 0, complete = 0, longest = 0, run = 0, read = 0, plat = 0;
-  for (const s of Object.values(DB.series)) {
+  for (const s of cleanList()) {
     read += (s.read || []).length;
     if (medalOf(s) === 'pt') plat++;
     const o = s.owned || []; if (!o.length) continue;
@@ -3250,7 +3367,7 @@ function bootSequence() {
     if (!st.boot || seen || !MOTION) return resolve();
     try { sessionStorage.setItem('cardinal-boot', '1'); } catch {}
     const box = $('#boot'), log = $('#boot-log');
-    const list = Object.values(DB.series);
+    const list = cleanList();
     const vols = list.reduce((n, s) => n + s.owned.length, 0);
     const lines = [
       ['', 'system call'],
@@ -3294,8 +3411,264 @@ function googleArrival(a) {
   to('#/'); toast('Benvenuto in Cardinal');
 }
 
+/* ---------------- Modalità +18: entrata, uscita, allarme ---------------- */
+// Tenendo premuto il logo per 1,5 s (la scritta si riempie dal basso con un'onda): la prima volta chiede la maggiore età.
+function bindNsfwGesture() {
+  const a = $('.top .brand'); if (!a) return;
+  let timer = null, fired = false, x0 = 0, y0 = 0;
+  const stop = () => { clearTimeout(timer); timer = null; a.classList.remove('arming'); };
+  a.addEventListener('pointerdown', e => {
+    if (!signedIn() || e.button > 0 || document.body.classList.contains('auth-page')) return;
+    fired = false; x0 = e.clientX; y0 = e.clientY;
+    a.style.setProperty('--wave', waveImage(NSFW ? DB.settings.accent : NSFW_RED)); // per uscire si riempie del tuo colore
+    a.classList.add('arming');
+    timer = setTimeout(() => { timer = null; fired = true; a.classList.remove('arming'); navigator.vibrate?.(60); nsfwRequest(); }, 1500);
+  });
+  ['pointerup', 'pointercancel'].forEach(ev => a.addEventListener(ev, stop));
+  // si annulla spostando il dito (o il mouse) di più di qualche pixel, non per un'uscita "finta" del puntatore
+  addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 12) stop(); }, { passive: true });
+  addEventListener('pointerup', () => timer && stop());
+  // dopo la pressione lunga il logo non porta alla libreria (ci pensa il cambio di modalità)
+  a.addEventListener('click', e => { if (fired) { e.preventDefault(); fired = false; } });
+  a.addEventListener('contextmenu', e => { if (signedIn()) e.preventDefault(); });
+}
+
+// un'onda (cresta in alto, pieno sotto) del colore dato, da ripetere in orizzontale dentro la scritta del logo
+const waveImage = color => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 90' preserveAspectRatio='none'><path d='M0 8 Q7 0 14 8 T28 8 V90 H0Z' fill='${color}'/></svg>`)}")`;
+
+function nsfwRequest() {
+  if (NSFW) { setNsfw(false); return; }
+  if (DB.settings.nsfwOk) { setNsfw(true); return; }
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lst-dlg nsfw-dlg';
+  dlg.setAttribute('aria-labelledby', 'n18-h');
+  dlg.innerHTML = `
+    <form class="dl-in glass" method="dialog">
+      <div class="dl-head"><h2 id="n18-h">Modalità +18</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
+      <p>Una libreria separata per i manga per adulti. Non si vede nella libreria normale, nel profilo né nei link che condividi.</p>
+      <p class="hint">Per entrare devi avere almeno 18 anni. Si apre e si chiude tenendo premuto il logo; ogni volta che riapri Cardinal riparte in modalità normale.</p>
+      <div class="row sh-acts">
+        <button class="btn primary" type="button" id="n18-ok">Ho almeno 18 anni</button>
+        <button class="btn ghost" value="x">Annulla</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  $('#n18-ok', dlg).addEventListener('click', () => {
+    DB.settings.nsfwOk = true; settingsTouched(); save();
+    dlg.close(); setNsfw(true);
+  });
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+}
+
+function setNsfw(on) {
+  if (NSFW === on) return;
+  NSFW = on;
+  // ricerche e suggerimenti dell'altra modalità non valgono più
+  Object.assign(searchState, { q: '', results: null, error: null, loading: false, genre: null });
+  Object.assign(discoverData, { trend: null, recs: null, recId: null, trendErr: false, recsErr: false });
+  const was = detail; detail = null; dropKept();
+  // colore, numeri e gettone: cambiare l'accento ricalcola lo stile di tutta la pagina (centinaia di dorsi),
+  // quindi nei cambi di pagina si fa dopo aver tolto il contenuto vecchio (softSwap), non subito
+  const look = () => { document.documentElement.classList.toggle('nsfw', on); applySettings(); updateTopStat(); drawNsfwExit(); };
+  if (on) alarm();
+  toast(on ? 'Modalità +18 attiva' : 'Modalità normale');
+  // si resta dove si è e la pagina si ridisegna per la modalità nuova (Cerca si svuota); solo la scheda di una serie +18,
+  // uscendo, si chiude tornando alla pagina di prima
+  if (!on && page === 'manga' && was && (adultOf(DB.series[was.id]) || adultOf(was.s))) {
+    look();
+    if (navCount > 1 && history.length > 1) history.back(); else location.hash = '#/';
+    return;
+  }
+  if (page === 'sistema') { look(); sysNsfwCard(on); return; } // qui cambia solo una scheda: niente pagina ridisegnata
+  softSwap(() => { look(); route(); });
+}
+
+// Cambio morbido del contenuto della pagina (testata e menu restano fermi): dissolvenza in uscita, si ridisegna,
+// dissolvenza in entrata, alla stessa altezza di prima. Se ridisegnare richiede tempo (librerie grandi) compare
+// un indicatore di caricamento: parte in ritardo, quindi nei cambi veloci non si vede mai. Si anima solo l'opacità.
+let swapSeq = 0;
+async function softSwap(run) {
+  if (!MOTION) { run(); return; }
+  const seq = ++swapSeq, y = scrollY, old = view;
+  await old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 170, easing: 'ease-out', fill: 'forwards' }).finished.catch(() => {});
+  if (seq !== swapSeq) return;
+  const loader = document.createElement('div');
+  loader.className = 'swap-loader'; loader.setAttribute('role', 'status'); loader.setAttribute('aria-label', 'Carico');
+  document.body.append(loader);
+  // l'indicatore deve arrivare sullo schermo prima del lavoro pesante: così gira anche mentre la pagina si costruisce
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  if (seq !== swapSeq) { loader.remove(); return; }
+  old.replaceChildren(); // il contenuto vecchio (invisibile) se ne va prima: il resto del lavoro tocca una pagina vuota
+  run();
+  scrollTo(0, Math.min(y, document.documentElement.scrollHeight - innerHeight));
+  view.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+  old.getAnimations().forEach(a => a.cancel());
+  loader.remove();
+}
+
+// l'allarme: lo schermo lo sfondo si accende di rosso come un neon, due impulsi lenti e si spegne piano (3,2 s, tenue, dietro a tutto); con "riduci movimento" cambia solo il colore
+function alarm() {
+  const bd = $('.backdrop');
+  if (!MOTION || !bd) return;
+  $('.bd-alarm', bd)?.remove();
+  const el = document.createElement('div');
+  el.className = 'bd-alarm';
+  bd.classList.remove('alarming'); bd.offsetWidth; bd.classList.add('alarming');
+  bd.append(el);
+  el.addEventListener('animationend', () => { el.remove(); bd.classList.remove('alarming'); });
+}
+
+// in modalità +18 in testata c'è il gettone "+18": segna la modalità e, toccato, la chiude
+function drawNsfwExit() {
+  let b = $('#nsfw-exit');
+  if (!NSFW) { b?.remove(); return; }
+  if (b) return;
+  b = document.createElement('button');
+  b.type = 'button'; b.id = 'nsfw-exit'; b.className = 'nsfw-exit mono';
+  b.textContent = '+18';
+  b.title = 'Esci dalla modalità +18';
+  b.setAttribute('aria-label', 'Modalità +18 attiva: tocca per uscire');
+  b.addEventListener('click', () => setNsfw(false));
+  $('.top-right')?.prepend(b);
+}
+
+// la scheda "Modalità +18" in Sistema
+const nsfwCardHTML = () => `
+      <div class="sys-card glass nsfw-card">
+        <h2>Modalità +18</h2>
+        <label class="switch"><span>Unisci le librerie<small>In questa modalità vedi anche la libreria normale. Quella normale resta sempre senza serie +18</small></span><input type="checkbox" id="s-merge" ${DB.settings.nsfwMerge ? 'checked' : ''}></label>
+        <p class="hint">Il colore rosso vale solo in questa modalità: uscendo torna il tuo. Le serie +18 non entrano mai nel profilo, negli obiettivi e nei link pubblici.</p>
+        <button class="btn" type="button" id="s-exit18">Esci dalla modalità +18</button>
+      </div>`;
+function bindNsfwCard() {
+  $('#s-merge')?.addEventListener('change', e => { DB.settings.nsfwMerge = e.target.checked; settingsTouched(); save(); dropKept(); updateTopStat(); });
+  $('#s-exit18')?.addEventListener('click', () => setNsfw(false));
+}
+
+// Sistema non si ridisegna cambiando modalità: la scheda +18 entra dall'alto in dissolvenza mentre le altre scendono,
+// ed esce verso l'alto in dissolvenza, poi le altre risalgono al loro posto (FLIP: si misura prima e dopo, si anima la differenza)
+function flipFrom(els, first) {
+  for (const el of els) {
+    const a = first.get(el), b = el.getBoundingClientRect();
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if (dx || dy) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  }
+}
+function sysNsfwCard(on) {
+  const sys = $('.sys', view); if (!sys) return;
+  const rects = els => new Map(els.map(c => [c, c.getBoundingClientRect()]));
+  const cards = [...sys.querySelectorAll('.sys-card:not(.nsfw-card)')];
+  const card = $('.nsfw-card', sys);
+  if (on && !card) {
+    const first = MOTION && rects(cards);
+    $('.sys-head', sys).insertAdjacentHTML('afterend', nsfwCardHTML());
+    bindNsfwCard();
+    if (!MOTION) return;
+    flipFrom(cards, first);
+    $('.nsfw-card', sys).animate([{ opacity: 0, transform: 'translateY(-18px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 380, delay: 140, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' });
+  } else if (!on && card) {
+    if (!MOTION) { card.remove(); return; }
+    card.style.pointerEvents = 'none';
+    card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-18px)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' })
+      .finished.catch(() => {}).then(() => {
+        if (!card.isConnected) return;
+        const first = rects(cards);
+        card.remove();
+        flipFrom(cards, first);
+      });
+  }
+}
+
+function bindMerge() {
+  $('#nsfw-merge')?.addEventListener('click', () => {
+    DB.settings.nsfwMerge = !DB.settings.nsfwMerge; settingsTouched(); save();
+    dropKept();
+    softSwap(() => { updateTopStat(); renderLibrary(); });
+    toast(DB.settings.nsfwMerge ? 'Librerie unite: qui vedi anche quella normale' : 'Qui vedi solo la libreria +18');
+  });
+}
+
+/* ---------------- Novità e aggiornamenti ----------------
+   Le novità stanno in news.js. All'apertura, se dall'ultima volta è uscita una versione nuova, un pannello elenca
+   cosa è cambiato (una volta per dispositivo, `cardinal-news` = ultima versione vista); in Sistema › Novità ci sono tutte.
+   Chi entra per la prima volta (pagina di accesso o benvenuto) non le vede: le segna già viste. */
+const NEWS_KEY = 'cardinal-news';
+const newsDate = d => new Date(d + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+const newsSeen = () => { try { return localStorage.getItem(NEWS_KEY); } catch { return null; } };
+const markNewsSeen = () => { try { localStorage.setItem(NEWS_KEY, NEWS[0].v); } catch {} };
+const newsHTML = n => `
+  <p class="nw-ver"><span class="nw-v mono">${esc(n.v)}</span><span>${newsDate(n.date)}</span></p>
+  <ul class="nw-list">${n.items.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>`;
+
+function showNews() {
+  const seen = newsSeen();
+  if (seen === NEWS[0].v || !signedIn() || NSFW) return;
+  const i = NEWS.findIndex(n => n.v === seen);
+  const fresh = i > 0 ? NEWS.slice(0, i) : NEWS.slice(0, 1); // mai viste (o versione sconosciuta): solo l'ultima
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lst-dlg news-dlg';
+  dlg.setAttribute('aria-labelledby', 'nw-h');
+  dlg.innerHTML = `
+    <form class="dl-in glass" method="dialog">
+      <div class="dl-head"><h2 id="nw-h">Novità di Cardinal</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
+      ${fresh.map(newsHTML).join('')}
+      <div class="row sh-acts"><button class="btn primary" value="ok">Ho capito</button></div>
+      <p class="hint">Per rileggerle quando vuoi: <a href="#/novita">Sistema › Novità</a>.</p>
+    </form>`;
+  document.body.append(dlg);
+  $('a', dlg).addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { markNewsSeen(); dlg.remove(); });
+  dlg.showModal();
+}
+
+function renderNews() {
+  view.innerHTML = `
+    <section class="news">
+      ${backButton()}
+      <div class="sys-head">
+        <h1 class="h-title">Novità</h1>
+        <p class="sub">Cosa è cambiato in Cardinal, versione per versione.</p>
+      </div>
+      ${NEWS.map((n, k) => `<article class="sys-card glass nw-card${k ? '' : ' now'}">${newsHTML(n).replace('</p>', k ? '</p>' : '<span class="nw-now">La tua versione</span></p>')}</article>`).join('')}
+    </section>`;
+  bindBack();
+  markNewsSeen();
+}
+
+// Aggiornamenti: il service worker nuovo si installa da solo e prende subito il posto del vecchio (sw.js);
+// la pagina aperta però ha ancora il codice vecchio, quindi un pannello obbligatorio chiede di riavviare.
+// Su telefono l'app installata spesso non si riapre ma torna dallo sfondo: per questo si controlla anche
+// ogni volta che torna in primo piano (al massimo una volta al minuto) e ogni 30 minuti.
+let swReg = null, updShown = false, updAt = 0;
+function checkUpdate(force) {
+  if (!swReg || (!force && Date.now() - updAt < 60e3)) return Promise.resolve(false);
+  updAt = Date.now();
+  return swReg.update().then(() => !!(swReg.installing || swReg.waiting)).catch(() => null);
+}
+function showUpdate() {
+  if (updShown) return; updShown = true;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lst-dlg upd-dlg';
+  dlg.setAttribute('aria-labelledby', 'up-h');
+  dlg.innerHTML = `
+    <div class="dl-in glass">
+      <div class="dl-head"><h2 id="up-h">Nuova versione di Cardinal</h2></div>
+      <p>È pronto un aggiornamento. Riavvia l'app per usarlo: la tua libreria resta com'è.</p>
+      <div class="row sh-acts"><button class="btn primary" type="button" id="up-go">Aggiorna ora</button></div>
+    </div>`;
+  document.body.append(dlg);
+  dlg.addEventListener('cancel', e => e.preventDefault()); // niente Esc: l'aggiornamento non si salta
+  $('#up-go', dlg).addEventListener('click', e => { e.currentTarget.disabled = true; persist(); location.reload(); });
+  dlg.showModal();
+}
+
 let started = false, syncFailed = false;
 applySettings();
+bindNsfwGesture();
 
 const syncLoaded = import('./sync.js').then(async m => {
   Sync = m;
@@ -3332,6 +3705,8 @@ Promise.race([syncLoaded, new Promise(r => setTimeout(r, noSession ? 0 : 6000))]
     if (!location.hash) history.replaceState(null, '', '#/');
     route();
     drawAccountButton();
+    if (!signedIn()) { if (newsSeen() == null) markNewsSeen(); } // chi arriva adesso non ha niente da recuperare
+    else setTimeout(showNews, 900); // dopo la libreria, che si vede prima
     // anche la prima pagina ha il suo numero, così tornandoci si ritrova la posizione
     if (entryId() == null) history.replaceState({ ...(history.state || {}), i: newEntryId() }, '');
     curEntry = entryId();
@@ -3353,5 +3728,10 @@ function warmFonts() {
 }
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // al primo avvio il service worker prende il controllo senza che serva riavviare: solo un cambio successivo è un aggiornamento
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) showUpdate(); had = true; });
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { swReg = r; updAt = Date.now(); }).catch(() => {}));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+  setInterval(() => { if (document.visibilityState === 'visible') checkUpdate(); }, 30 * 60e3);
 }
