@@ -134,7 +134,9 @@ body.scan::after {
 body { padding-top: var(--top-h, 0px); }.top {
   position: fixed; top: 0; left: 0; right: 0; z-index: 20;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
-  padding: calc(env(safe-area-inset-top, 0px) + 14px) var(--pad) 14px;
+  /* sotto l'isola dinamica iOS sfuma il bordo alto dello schermo e copriva in parte il logo: con una zona sicura in alto
+     (iPhone) la testata scende di altri 12 px; senza (computer, Android) min() dà 0 e resta com'era */
+  padding: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px), 12px) + 14px) var(--pad) 14px;
   border-bottom: 1px solid var(--edge-soft);
   /* piena: Safari su iPhone (iOS 26) allunga il colore di una testata piena sotto la barra dell'ora;
      con una testata trasparente lì si vedeva la pagina scorrere sopra la testata */
