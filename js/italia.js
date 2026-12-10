@@ -10,10 +10,16 @@ import { drawShelves } from './library.js';
    La serie resta quella di AniList (stesso ID): nessun doppione. Copia locale di 7 giorni, separata dalla libreria
    (non si sincronizza: ogni dispositivo se la ricava). Le serie meno note non hanno la voce: si resta ad AniList. */
 const IT_KEY = 'cardinal-italia';
-const IT_TTL = 7 * DAY;
 const itStore = readJSON(IT_KEY) || {};
 export const itOf = id => itStore[id]?.data || null;
-export const itFresh = id => !!itStore[id] && Date.now() - itStore[id].at < IT_TTL;
+// Quanto vale la copia: serie in corso 1 giorno (così un volume nuovo arriva presto), concluse sia in Italia sia
+// su AniList 30 giorni, senza voce su Wikipedia 7 giorni (inutile richiedere ogni giorno una voce che non c'è).
+function itTTL(id) {
+  const d = itOf(id);
+  if (!d) return 7 * DAY;
+  return d.status === 'conclusa' && (DB.series[id]?.status ?? 'FINISHED') === 'FINISHED' ? 30 * DAY : DAY;
+}
+export const itFresh = id => !!itStore[id] && Date.now() - itStore[id].at < itTTL(id);
 let itWrite = null;
 function itPut(id, data) {
   itStore[id] = { at: Date.now(), data };
