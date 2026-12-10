@@ -10,6 +10,7 @@ export const NEWS = [
       ['Modalità +18', 'Tieni premuto il logo: si apre una libreria separata per i manga per adulti, che puoi anche unire a quella normale.'],
       ['Grafica più efficiente', "L'app disegna solo quello che serve: pagine più rapide e scorrimento più fluido, anche con librerie grandi."],
       ['Fotocamera più precisa', 'Il codice a barre si legge prima e la serie giusta viene riconosciuta più spesso.'],
+      ['Più ordine dietro le quinte', "L'app è stata riorganizzata in parti più piccole e separate: per te non cambia nulla, ma le prossime novità arriveranno prima e con meno errori."],
     ],
   },
   {

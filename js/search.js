@@ -1,0 +1,239 @@
+// Cardinal: pagina Cerca.
+import { $, $$, FIELDS, FORMAT, MOTION, STATUS, esc, readJSON } from './core.js';
+import { DB, UID, save } from './state.js';
+import { titleOf, volWord } from './util.js';
+import { NSFW, aniAdult, aniKey18, libList } from './nsfw.js';
+import { Q_SEARCH, aniFresh, aniGet } from './anilist.js';
+import { aniQuery, fromMedia } from './mangadex.js';
+import { ensureInLib } from './series.js';
+import { ICON, toast, updateTopStat } from './ui.js';
+import { afterPageChange, view } from './router.js';
+import { openScanner } from './scanner.js';
+
+/* ============================================================
+   RICERCA
+   ============================================================ */
+export const searchState = { q: '', results: null, error: null, loading: false, genre: null };
+let searchTimer, searchSeq = 0;
+
+/* Quando non stai cercando niente la pagina propone qualcosa da scoprire:
+   ricerche recenti (solo su questo dispositivo, per account), consigli di AniList partendo dall'ultima serie
+   che hai aggiunto, le tendenze del momento e i generi. Ogni riga è una richiesta ad AniList tenuta in cache
+   un giorno come le ricerche (chiavi che iniziano con §, così non si confondono con un titolo cercato). */
+const GENRES = [
+  ['Action', 'Azione'], ['Adventure', 'Avventura'], ['Comedy', 'Commedia'], ['Drama', 'Drammatico'],
+  ['Fantasy', 'Fantasy'], ['Romance', 'Romantico'], ['Slice of Life', 'Vita quotidiana'], ['Mystery', 'Mistero'],
+  ['Psychological', 'Psicologico'], ['Horror', 'Horror'], ['Sci-Fi', 'Fantascienza'], ['Sports', 'Sport'],
+  ['Supernatural', 'Soprannaturale'], ['Thriller', 'Thriller'], ['Mecha', 'Mecha'], ['Music', 'Musica'],
+];
+const GENRES18 = [['Hentai', 'Hentai'], ['Ecchi', 'Ecchi']];
+const genresNow = () => (NSFW ? [...GENRES18, ...GENRES] : GENRES);
+const genreName = g => genresNow().find(x => x[0] === g)?.[1] || g;
+const Q_TREND = `query { Page(page: 1, perPage: 18) { media(type: MANGA, sort: TRENDING_DESC, isAdult: false, countryOfOrigin: JP) { ${FIELDS} } } }`;
+const Q_GENRE = `query ($g: String) { Page(page: 1, perPage: 30) { media(type: MANGA, genre: $g, sort: POPULARITY_DESC, isAdult: false, countryOfOrigin: JP) { ${FIELDS} } } }`;
+const Q_RECS = `query ($id: Int) { Media(id: $id, type: MANGA) { recommendations(page: 1, perPage: 20, sort: RATING_DESC) { nodes { mediaRecommendation { ${FIELDS} type isAdult } } } } }`;
+
+const RECENT_MAX = 8;
+const recentKey = () => `cardinal-recent${NSFW ? 18 : ''}:${UID}`; // le ricerche +18 a parte: in modalità normale non si vedono
+const recentQs = () => { const v = readJSON(recentKey()); return Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, RECENT_MAX) : []; };
+function rememberQ(q) {
+  q = q.trim(); if (q.length < 2 || !UID) return;
+  const list = [q, ...recentQs().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, RECENT_MAX);
+  try { localStorage.setItem(recentKey(), JSON.stringify(list)); } catch {}
+}
+
+export function renderSearch() {
+  view.innerHTML = `
+    <section class="search">
+      <h1 class="h-title" style="margin-top:18px">Cerca</h1>
+      <form class="prompt glass" role="search" id="search-form">
+        <span class="ps mono" aria-hidden="true">system call: cerca &gt;</span>
+        <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="titolo del manga" value="${esc(searchState.q)}" aria-label="Titolo del manga">
+        <button class="scan-open" type="button" id="scan-open" title="Aggiungi i volumi con la fotocamera">${ICON.barcode}<span>Scansiona</span></button>
+      </form>
+      <p class="status mono" id="search-status" role="status"></p>
+      <div class="results" id="results"></div>
+      <div class="discover" id="discover"></div>
+    </section>`;
+  const input = $('#q');
+  input.addEventListener('input', () => {
+    searchState.q = input.value; searchState.genre = null;
+    clearTimeout(searchTimer);
+    // ricerca già fatta di recente: subito, senza aspettare che finisci di scrivere
+    searchTimer = setTimeout(runSearch, aniFresh(aniGet('search', aniKey18(input.value))) ? 0 : 450);
+  });
+  $('#search-form').addEventListener('submit', e => { e.preventDefault(); clearTimeout(searchTimer); rememberQ(searchState.q); runSearch(); input.blur(); });
+  $('#scan-open').addEventListener('click', e => openScanner(e.currentTarget));
+  // aprire un risultato vuol dire che la ricerca è servita: si ricorda
+  $('#results').addEventListener('click', e => { if (e.target.closest('a.card') && !searchState.genre) rememberQ(searchState.q); });
+  drawResults();
+  if (!searchState.results && !searchState.genre && !matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 60);
+}
+
+async function runSearch() {
+  const q = searchState.q.trim(), g = searchState.genre;
+  if (!g && q.length < 2) { searchState.results = null; searchState.error = null; drawResults(); return; }
+  const seq = ++searchSeq;
+  const key = g ? `§genre:${g}` : q;
+  const known = aniFresh(aniGet('search', aniKey18(key)));
+  if (!known) { searchState.loading = true; searchState.error = null; drawResults(); }
+  try {
+    const { data: d } = g ? await aniQuery('search', aniKey18(key), aniAdult(Q_GENRE, true), { g }) : await aniQuery('search', aniKey18(q), aniAdult(Q_SEARCH), { q });
+    if (seq !== searchSeq) return;
+    searchState.error = null;
+    searchState.results = d.Page.media.map(fromMedia);
+  } catch (e) {
+    if (seq !== searchSeq) return;
+    searchState.error = e.message;
+  }
+  searchState.loading = false;
+  drawResults();
+}
+
+function openGenre(g) {
+  searchState.genre = g; searchState.q = ''; searchState.results = null;
+  const input = $('#q'); if (input) input.value = '';
+  runSearch();
+  scrollTo({ top: 0, behavior: MOTION ? 'smooth' : 'auto' });
+}
+function closeGenre() { searchState.genre = null; searchState.results = null; searchState.error = null; ++searchSeq; searchState.loading = false; drawResults(); }
+
+function cardHTML(s) {
+  const inLib = DB.series[s.id];
+  const meta = [s.year, s.apiVolumes ? `${s.apiVolumes} ${volWord(s.apiVolumes)}` : STATUS[s.status], FORMAT[s.format] && s.format !== 'MANGA' ? FORMAT[s.format] : null].filter(Boolean).join(', ');
+  return `<a class="card glass" href="#/manga/${s.id}">
+    <div class="cv">${s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy" decoding="async">` : ''}</div>
+    ${inLib ? `<span class="owned-badge">${inLib.owned.length} in libreria</span>` : `<button class="quick-add" type="button" data-add="${s.id}" aria-label="Aggiungi ${esc(titleOf(s))} alla libreria" title="Aggiungi alla libreria">${ICON.plus}</button>`}
+    <div class="card-body"><span class="card-t">${esc(titleOf(s))}</span><span class="card-m">${esc(meta)}</span></div>
+  </a>`;
+}
+const skeletonCards = n => Array.from({ length: n }, () => '<div class="card glass"><div class="cv skeleton"></div><div class="card-body"><span class="card-m">&nbsp;</span></div></div>').join('');
+function bindQuickAdd(box, list, redraw) {
+  $$('[data-add]', box).forEach(b => b.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation();
+    const s = list.find(x => x.id === Number(b.dataset.add)); if (!s) return;
+    ensureInLib(s); save(); updateTopStat(); redraw();
+    toast(`${titleOf(s)} aggiunto alla libreria`, { label: 'Segna i volumi', run: () => (location.hash = `#/manga/${s.id}`) });
+  }));
+}
+
+export function drawResults() {
+  const st = $('#search-status'), box = $('#results');
+  if (!st) return;
+  const g = searchState.genre, browsing = !g && !searchState.loading && !searchState.error && !searchState.results;
+  st.classList.toggle('err', !!searchState.error);
+  st.classList.toggle('genre', !!g);
+  st.hidden = browsing;
+  drawDiscover(browsing);
+  const genreHead = g ? `<button class="btn ghost back sr-back" type="button" id="sr-back">${ICON.back}Suggerimenti</button><span class="sr-br"></span>` : '';
+  if (searchState.error) { st.innerHTML = genreHead + esc(searchState.error); box.innerHTML = ''; $('#sr-back')?.addEventListener('click', closeGenre); return; }
+  if (searchState.loading) {
+    st.innerHTML = `${genreHead}<span class="cur">interrogo l'archivio di AniList</span>`;
+    $('#sr-back')?.addEventListener('click', closeGenre);
+    if (!searchState.results) box.innerHTML = skeletonCards(8);
+    return;
+  }
+  if (browsing) { box.innerHTML = ''; return; }
+  const res = searchState.results;
+  if (!res.length) { st.textContent = `Nessun manga trovato per “${searchState.q.trim()}”. Prova con il titolo originale o inglese.`; box.innerHTML = ''; return; }
+  st.innerHTML = g ? `${genreHead}<b class="sr-g">${esc(genreName(g))}</b><span>i ${res.length} manga più popolari</span>` : `${res.length} ${res.length === 1 ? 'risultato' : 'risultati'}`;
+  $('#sr-back')?.addEventListener('click', closeGenre);
+  box.innerHTML = res.map(cardHTML).join('');
+  bindQuickAdd(box, res, drawResults);
+}
+
+/* ---------------- Da scoprire (pagina Cerca vuota) ---------------- */
+// la serie da cui partono i consigli: l'ultima aggiunta in libreria
+const recSeed = () => libList().filter(s => s.id > 0).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))[0] || null;
+export const discoverData = { trend: null, recs: null, recId: null, trendErr: false, recsErr: false };
+
+// file che scorrono di lato: niente barra, una freccia per lato che fa scorrere di quasi una schermata.
+// Le frecce spariscono all'inizio e alla fine; col dito si scorre come prima.
+// Le misure si leggono solo nel ResizeObserver e negli eventi, mai subito dopo aver costruito la pagina.
+export function arrowScroller(row) {
+  if (!row || row.parentElement?.classList.contains('scroller')) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'scroller';
+  row.before(wrap); wrap.append(row);
+  const btn = (dir, label) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = `sc-btn sc-${dir} off`; b.setAttribute('aria-label', label);
+    b.innerHTML = ICON.chev;
+    b.addEventListener('click', () => row.scrollBy({
+      left: (dir === 'prev' ? -1 : 1) * Math.max(row.clientWidth * .8, 120),
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    }));
+    wrap.append(b); return b;
+  };
+  const prev = btn('prev', 'Scorri indietro'), next = btn('next', 'Scorri avanti');
+  const upd = () => {
+    const max = row.scrollWidth - row.clientWidth;
+    prev.classList.toggle('off', row.scrollLeft <= 4);
+    next.classList.toggle('off', row.scrollLeft >= max - 4);
+  };
+  row.addEventListener('scroll', upd, { passive: true });
+  new ResizeObserver(upd).observe(row);
+}
+
+function drawDiscover(on) {
+  const box = $('#discover'); if (!box) return;
+  box.hidden = !on;
+  if (!on) { box.innerHTML = ''; return; }
+  const recent = recentQs(), seed = recSeed();
+  const recs = discoverData.recId === seed?.id ? discoverData.recs : null;
+  const strip = (id, title, list, err, note = '') => `
+    <section class="dsc-sec" aria-labelledby="${id}-h">
+      <div class="dsc-head"><h2 class="h-sec" id="${id}-h">${title}</h2>${note}</div>
+      ${err ? `<p class="hint">Non riesco a caricarli adesso. Riprova più tardi.</p>`
+        : `<div class="strip" id="${id}" ${list ? '' : 'aria-busy="true"'}>${list ? list.map(cardHTML).join('') : skeletonCards(6)}</div>`}
+    </section>`;
+  box.innerHTML = `
+    ${recent.length ? `<section class="dsc-sec" aria-labelledby="dsc-recent-h">
+      <div class="dsc-head"><h2 class="h-sec" id="dsc-recent-h">Cercati di recente</h2><button class="btn ghost dsc-clear" type="button" id="dsc-clear">Cancella</button></div>
+      <div class="chips">${recent.map(q => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+    </section>` : ''}
+    ${seed && (!recs || recs.length) ? strip('dsc-recs', `Perché hai ${esc(titleOf(seed))}`, recs, discoverData.recsErr && !recs, '<span class="dsc-note">consigliati dai lettori di AniList</span>') : ''}
+    ${strip('dsc-trend', 'Di tendenza adesso', discoverData.trend, discoverData.trendErr && !discoverData.trend)}
+    <section class="dsc-sec" aria-labelledby="dsc-genre-h">
+      <div class="dsc-head"><h2 class="h-sec" id="dsc-genre-h">Esplora per genere</h2></div>
+      <div class="chips genres">${genresNow().map(([g, it]) => `<button class="chip" type="button" data-genre="${esc(g)}">${esc(it)}</button>`).join('')}</div>
+    </section>`;
+  $$('[data-q]', box).forEach(b => b.addEventListener('click', () => {
+    const input = $('#q'); input.value = b.dataset.q; searchState.q = b.dataset.q; searchState.genre = null;
+    rememberQ(b.dataset.q); runSearch();
+  }));
+  $('#dsc-clear', box)?.addEventListener('click', () => { try { localStorage.removeItem(recentKey()); } catch {} drawDiscover(true); $('#q')?.focus(); });
+  $$('[data-genre]', box).forEach(b => b.addEventListener('click', () => openGenre(b.dataset.genre)));
+  if (discoverData.trend) bindQuickAdd($('#dsc-trend', box), discoverData.trend, () => drawDiscover(true));
+  if (recs?.length) bindQuickAdd($('#dsc-recs', box), recs, () => drawDiscover(true));
+  $$('.strip', box).forEach(arrowScroller);
+  loadDiscover();
+}
+
+// carica le righe che mancano (dalla cache se fresche), poi ridisegna se sei ancora lì a guardarle
+let discoverBusy = false;
+async function loadDiscover() {
+  const seed = recSeed();
+  const needTrend = !discoverData.trend && !discoverData.trendErr;
+  const needRecs = seed && discoverData.recId !== seed.id;
+  if (discoverBusy || (!needTrend && !needRecs)) return;
+  discoverBusy = true;
+  const mode = NSFW; // cambiando modalità a metà, le risposte vecchie non servono più
+  const sameMode = fn => (...a) => { if (NSFW === mode) fn(...a); };
+  const jobs = [];
+  if (needTrend) jobs.push(aniQuery('search', aniKey18('§trend'), aniAdult(Q_TREND, true), {})
+    .then(sameMode(({ data }) => { discoverData.trend = data.Page.media.map(fromMedia); }), sameMode(() => { discoverData.trendErr = true; })));
+  if (needRecs) jobs.push(aniQuery('search', `§rec:${seed.id}`, Q_RECS, { id: seed.id })
+    .then(sameMode(({ data }) => {
+      const seen = new Set();
+      discoverData.recs = (data.Media?.recommendations?.nodes || []).map(n => n.mediaRecommendation)
+        .filter(m => m && m.type === 'MANGA' && (NSFW || !m.isAdult) && !seen.has(m.id) && seen.add(m.id))
+        .map(fromMedia).filter(s => !DB.series[s.id]).slice(0, 15);
+      discoverData.recId = seed.id; discoverData.recsErr = false;
+    }), sameMode(() => { discoverData.recsErr = true; discoverData.recId = seed.id; discoverData.recs = null; })));
+  await Promise.all(jobs);
+  discoverBusy = false;
+  await afterPageChange();
+  const box = $('#discover');
+  if (box && !box.hidden) drawDiscover(true);
+}

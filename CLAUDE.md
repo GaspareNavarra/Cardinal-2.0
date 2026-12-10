@@ -11,7 +11,8 @@ Statica, senza build e senza npm. ES module vanilla.
 |---|---|
 | `index.html` | Guscio: testata, nav, `<main id="view">`, toast, overlay d'avvio |
 | `styles.css` | Tutto lo stile e i token |
-| `app.js` | Stato, router a hash, viste, chiamate AniList |
+| `app.js` | Solo l'avvio: importa i moduli, carica `sync.js`, mostra la prima pagina |
+| `js/*.js` | Il codice, un modulo per pagina o funzione (vedi "Moduli" sotto) |
 | `sync.js` | Sincronizzazione con Supabase (accesso email + password, unione delle librerie) |
 | `config.js` | URL e chiave publishable del progetto Supabase "Cardinal 2.0" (pubblica per design, protetta da RLS) |
 | `supabase/schema.sql` | Tutte le tabelle (`series`, `user_settings`, `user_tags`) con RLS. Si può rieseguire senza perdere dati |
@@ -31,6 +32,12 @@ Statica, senza build e senza npm. ES module vanilla.
 ### ⚠️ Regola
 **A ogni modifica dei file dell'app, incrementa `CACHE` in `sw.js`** (`cardinal-v1` → `v2`…). È così che l'app installata scopre l'aggiornamento.
 **A ogni rilascio con cambiamenti che l'utente vede, aggiungi una voce in cima a `news.js`** (versione più alta, data, 2-5 punti brevi rivolti a chi usa l'app). Correzioni invisibili: solo `CACHE`.
+
+### Moduli (js/)
+ES module caricati dal browser così come sono, senza build. `core` costanti e utilità senza dipendenze · `state` dati dell'account, salvataggio, `started`/`syncLoaded` · `util` titoli e volumi · `nsfw` modalità +18 · `anilist`, `italia`, `mangadex` le fonti · `series` operazioni sulle serie · `ui` avvisi, colori, icone · `router` router, cambio pagina, libreria tenuta da parte, scorrimento · `library`, `search`, `scanner`, `detail`, `settings`, `account`, `lists`, `profile` le pagine · `boot` sequenza d'avvio · `updates` novità e aggiornamenti.
+- **Una variabile di stato (`let`) si cambia solo nel modulo che la dichiara**: gli altri la leggono (l'import è vivo) e per cambiarla usano la sua funzione (`setDetail`, `setSync`, `setStarted`, `setCurEntry`, `resetNsfw`…). Assegnarla da un altro modulo è un errore a runtime.
+- I moduli si importano a vicenda (cicli): va bene dentro le funzioni, ma il **codice eseguito al caricamento** di un modulo (fuori dalle funzioni) può usare solo `core.js` e le cose del modulo stesso, altrimenti, secondo l'ordine di caricamento, trova variabili non ancora pronte. `core.js` non importa niente.
+- Un modulo nuovo va aggiunto a `FILES` in `sw.js` (altrimenti offline non c'è) e importato da chi lo usa.
 
 ### Avvio
 - Locale: `npx serve@14.2.4 -l 5180 .` dalla cartella → http://localhost:5180

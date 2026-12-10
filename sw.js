@@ -1,8 +1,8 @@
 // Incrementa CACHE a ogni modifica dei file dell'app: è così che l'app installata sa che c'è un aggiornamento
 // (chiede di riavviare con un pannello, vedi showUpdate in app.js). Le novità per l'utente stanno in news.js.
-const CACHE = 'cardinal-v75';
+const CACHE = 'cardinal-v76';
 const RUNTIME = 'cardinal-runtime';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'news.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'privacy.html', 'fonts.css',
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'js/account.js', 'js/anilist.js', 'js/boot.js', 'js/core.js', 'js/detail.js', 'js/italia.js', 'js/library.js', 'js/lists.js', 'js/mangadex.js', 'js/nsfw.js', 'js/profile.js', 'js/router.js', 'js/scanner.js', 'js/search.js', 'js/series.js', 'js/settings.js', 'js/state.js', 'js/ui.js', 'js/updates.js', 'js/util.js', 'news.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'privacy.html', 'fonts.css',
   'fonts/chakra-petch-400-latin-ext.woff2', 'fonts/chakra-petch-400-latin.woff2', 'fonts/chakra-petch-400i-latin-ext.woff2', 'fonts/chakra-petch-400i-latin.woff2', 'fonts/chakra-petch-500-latin-ext.woff2', 'fonts/chakra-petch-500-latin.woff2', 'fonts/chakra-petch-600-latin-ext.woff2', 'fonts/chakra-petch-600-latin.woff2', 'fonts/jetbrains-mono-400-latin-ext.woff2', 'fonts/jetbrains-mono-400-latin.woff2'];
 
 self.addEventListener('install', e => {
