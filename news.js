@@ -7,6 +7,8 @@ export const NEWS = [
   {
     v: '1.4', date: '2026-12-10',
     items: [
+      ['Da comprare', "Nelle Liste c'è «Da comprare»: i volumi che si vogliono prendere, con il prezzo e il totale da spendere. Toccando un volume preso, entra in libreria ed esce dalla lista."],
+      ['Statistiche nel profilo', 'Quanto della libreria è stato letto, le serie quasi complete, i generi e gli autori più presenti, le serie aggiunte mese per mese.'],
       ['Cambio pagina più calmo', "Passando da una sezione all'altra, prima sparisce con calma la pagina di prima e poi entra la nuova. Nelle novità titolo e pulsante restano sempre a portata di mano."],
       ['Movimenti più morbidi', "All'apertura, nei pannelli e quando i contenuti cambiano, tutto entra ed esce con una dissolvenza lenta e leggera invece di comparire di colpo. Anche le copertine compaiono sfumando, appena sono pronte."],
       ['Libreria più comoda su telefono', "L'ordine della libreria si sceglie da un'icona accanto al filtro: più spazio per gli scaffali."],

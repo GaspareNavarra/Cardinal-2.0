@@ -20,7 +20,7 @@ let searchTimer, searchSeq = 0;
    ricerche recenti (solo su questo dispositivo, per account), consigli di AniList partendo dall'ultima serie
    che hai aggiunto, le tendenze del momento e i generi. Ogni riga è una richiesta ad AniList tenuta in cache
    un giorno come le ricerche (chiavi che iniziano con §, così non si confondono con un titolo cercato). */
-const GENRES = [
+export const GENRES = [
   ['Action', 'Azione'], ['Adventure', 'Avventura'], ['Comedy', 'Commedia'], ['Drama', 'Drammatico'],
   ['Fantasy', 'Fantasy'], ['Romance', 'Romantico'], ['Slice of Life', 'Vita quotidiana'], ['Mystery', 'Mistero'],
   ['Psychological', 'Psicologico'], ['Horror', 'Horror'], ['Sci-Fi', 'Fantascienza'], ['Sports', 'Sport'],

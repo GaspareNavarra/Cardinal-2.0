@@ -1,12 +1,13 @@
 // Cardinal: profilo, medaglie e obiettivi.
 import { $, $$, esc } from './core.js';
 import { DB, Sync, UID, keyFor, persist, save, settingsTouched } from './state.js';
-import { titleOf, totalOf } from './util.js';
+import { titleOf, totalOf, volWord } from './util.js';
 import { cleanList } from './nsfw.js';
 import { ICON, special, toast } from './ui.js';
 import { fadeSwap, view } from './router.js';
 import { MEDAL, medalHTML, medalOf } from './library.js';
 import { drawAccountButton, savedText } from './account.js';
+import { GENRES } from './search.js';
 
 /* ============================================================
    PROFILO E OBIETTIVI
@@ -33,6 +34,103 @@ function libStats() {
     const t = totalOf(s); if (t && r >= t) complete++;
   }
   return { vols, series, complete, longest, run, read, plat };
+}
+
+/* ---------------- Statistiche (solo libreria normale, mai +18) ----------------
+   Tutto calcolato dai dati che ci sono già. Le date di aggiunta esistono per serie, non per volume:
+   per questo il grafico nel tempo conta le serie. */
+const MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+const MONTHS_LONG = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+function readingStats() {
+  const list = cleanList().filter(s => s.owned?.length);
+  let owned = 0, readOwned = 0;
+  const genres = new Map(), authors = new Map(), near = [];
+  let complete = 0, gaps = 0;
+  const now = new Date(), months = Array.from({ length: 12 }, (_, k) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 11 + k, 1);
+    return { y: d.getFullYear(), m: d.getMonth(), n: 0 };
+  });
+  for (const s of list) {
+    const o = s.owned, rd = new Set(s.read || []);
+    owned += o.length; readOwned += o.filter(n => rd.has(n)).length;
+    for (const g of s.genres || []) genres.set(g, (genres.get(g) || 0) + o.length);
+    for (const a of s.authors || []) authors.set(a, (authors.get(a) || 0) + o.length);
+    const t = totalOf(s);
+    if (t) {
+      const have = new Set(o), miss = [];
+      for (let i = 1; i <= t; i++) if (!have.has(i)) miss.push(i);
+      if (!miss.length) complete++;
+      else if (miss.length <= 3) near.push({ s, miss });
+    }
+    const top = Math.max(...o); if (o.length < top) gaps++;
+    if (s.addedAt) {
+      const d = new Date(s.addedAt), b = months.find(x => x.y === d.getFullYear() && x.m === d.getMonth());
+      if (b) b.n++;
+    }
+  }
+  const it = new Map(GENRES);
+  const top = (map, k, name = x => x) => [...map].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(b[0])).slice(0, k).map(([key, n]) => ({ name: name(key), n }));
+  near.sort((a, b) => a.miss.length - b.miss.length || titleOf(a.s).localeCompare(titleOf(b.s)));
+  return {
+    series: list.length, owned, readOwned, toRead: owned - readOwned, complete, gaps,
+    genres: top(genres, 6, g => it.get(g) || g), authors: top(authors, 5), near: near.slice(0, 6), nearAll: near.length, months,
+  };
+}
+const andList = a => (a.length > 1 ? `${a.slice(0, -1).join(', ')} e ${a.at(-1)}` : String(a[0]));
+// barre orizzontali di una sola serie di dati: nome a sinistra, valore scritto a destra (niente legenda, il colore è uno)
+const barsHTML = (rows, unit) => {
+  const max = Math.max(...rows.map(r => r.n), 1);
+  return `<ul class="st-bars">${rows.map(r => `<li title="${esc(r.name)}: ${r.n} ${unit(r.n)}">
+    <span class="st-bn">${esc(r.name)}</span><span class="st-bv mono">${r.n}</span>
+    <span class="st-track" aria-hidden="true"><i style="width:${Math.max(r.n / max * 100, 2)}%"></i></span></li>`).join('')}</ul>`;
+};
+function statsHTML() {
+  const x = readingStats();
+  if (!x.series) return '';
+  const pct = x.owned ? Math.round(x.readOwned / x.owned * 100) : 0;
+  const mMax = Math.max(...x.months.map(b => b.n), 1), added = x.months.reduce((a, b) => a + b.n, 0);
+  return `
+    <section class="prof-num" aria-labelledby="num-h">
+      <div class="sec-head"><h2 class="h-sec" id="num-h">Statistiche</h2><p class="sub">La libreria in numeri</p></div>
+      <div class="st-grid">
+        <article class="st-card glass">
+          <h3 class="h-sub">Lettura</h3>
+          <p class="st-hero"><b class="mono">${pct}%</b><span>dei volumi che hai è letto</span></p>
+          <span class="st-track big" aria-hidden="true"><i style="width:${pct}%"></i></span>
+          <p class="st-note">${x.readOwned} letti su ${x.owned}. ${x.toRead ? `Da leggere: <b>${x.toRead} ${volWord(x.toRead)}</b>.` : 'Nessun volume da leggere.'}</p>
+        </article>
+        <article class="st-card glass">
+          <h3 class="h-sub">Serie</h3>
+          <dl class="st-dl">
+            <div><dt>Complete</dt><dd class="mono">${x.complete}</dd></div>
+            <div><dt>A un passo</dt><dd class="mono">${x.nearAll}</dd></div>
+            <div><dt>Con buchi</dt><dd class="mono">${x.gaps}</dd></div>
+          </dl>
+          <p class="st-note">A un passo: mancano al massimo 3 volumi. Con buchi: manca qualche volume prima dell'ultimo che hai.</p>
+        </article>
+        ${x.near.length ? `<article class="st-card glass st-wide">
+          <h3 class="h-sub">Quasi complete</h3>
+          <ul class="st-near">${x.near.map(({ s, miss }) => `<li><a href="#/manga/${s.id}">${esc(titleOf(s))}</a><span>${miss.length === 1 ? 'manca il volume' : 'mancano i volumi'} <b class="mono">${andList(miss)}</b></span></li>`).join('')}</ul>
+        </article>` : ''}
+        ${x.genres.length ? `<article class="st-card glass">
+          <h3 class="h-sub">Generi più presenti</h3>
+          ${barsHTML(x.genres, volWord)}
+          <p class="st-note">Volumi che hai, per genere. Una serie può avere più generi.</p>
+        </article>` : ''}
+        ${x.authors.length ? `<article class="st-card glass">
+          <h3 class="h-sub">Autori più collezionati</h3>
+          ${barsHTML(x.authors, volWord)}
+          <p class="st-note">Volumi che hai, per autore.</p>
+        </article>` : ''}
+        ${added ? `<article class="st-card glass st-wide">
+          <h3 class="h-sub">Serie aggiunte negli ultimi 12 mesi</h3>
+          <ol class="st-cols">${x.months.map(b => `<li title="${MONTHS_LONG[b.m]} ${b.y}: ${b.n} ${b.n === 1 ? 'serie' : 'serie'}">
+            <span class="st-col"><span class="st-cv mono">${b.n || ''}</span><i aria-hidden="true" style="height:${b.n ? Math.max(b.n / mMax * 100, 4) : 0}%"></i></span>
+            <span class="st-cm">${MONTHS[b.m]}</span></li>`).join('')}</ol>
+          <p class="st-note">${added} ${added === 1 ? 'serie aggiunta' : 'serie aggiunte'} in un anno. Conta il giorno in cui la serie è entrata in libreria.</p>
+        </article>` : ''}
+      </div>
+    </section>`;
 }
 
 export const ACHIEVEMENTS = [
@@ -138,6 +236,7 @@ export function renderProfile() {
         <div><dt>Platino</dt><dd class="stat-medal">${medalHTML('pt', 'mini')}<span class="mono">${st.plat}</span></dd></div>
         <div><dt>Obiettivi</dt><dd class="mono">${unlocked}/${ACHIEVEMENTS.length}</dd></div>
       </dl>
+      ${statsHTML()}
 
       <section class="prof-achv" aria-labelledby="achv-h">
         <div class="sec-head"><h2 class="h-sec" id="achv-h">Obiettivi</h2><p class="sub">${unlocked} di ${ACHIEVEMENTS.length} sbloccati</p></div>

@@ -1,13 +1,13 @@
 // Cardinal: liste e link pubblici.
 import { $, $$, MOTION, esc } from './core.js';
-import { DB, Sync, buryList, save, signedIn, syncLoaded, touchList } from './state.js';
+import { DB, Sync, bury, buryList, save, signedIn, syncLoaded, touchList } from './state.js';
 import { titleOf, totalOf, volWord } from './util.js';
 import { NSFW, adultOf, cleanList, libList } from './nsfw.js';
-import { parseRange } from './series.js';
+import { ensureInLib, parseRange, setVols } from './series.js';
 import { ICON, softDialog, toast } from './ui.js';
 import { go, view } from './router.js';
-import { faceHTML, medalHTML, medalOf, runStyle, spinesHTML } from './library.js';
-import { profileOf } from './profile.js';
+import { RANK, faceHTML, medalHTML, medalOf, runStyle, spinesHTML } from './library.js';
+import { announceMedal, profileOf } from './profile.js';
 
 /* ============================================================
    LISTE (#/liste): volumi mancanti e liste con nome
@@ -44,7 +44,7 @@ const itemSeries = it => ({ ...it, ...(DB.series[it.id] ? itemSnap(DB.series[it.
 const itemsNow = l => l.items.filter(it => NSFW || !adultOf(itemSeries(it)));
 const itemVols = it => (it.vols?.length ? volsLabel(it.vols) : 'Tutta la serie');
 export const listsWith = id => Object.values(DB.lists).filter(l => l.items.some(i => i.id === Number(id)));
-const listsSorted = () => Object.values(DB.lists).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+const listsSorted = () => Object.values(DB.lists).filter(l => l.id !== BUY_ID).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 function countText(l) {
   const items = itemsNow(l);
   if (!items.length) return 'Vuota';
@@ -74,6 +74,7 @@ function bindTextTools(textOf, send) {
 
 export function renderLists(b) {
   if (b === 'mancanti') renderMissing();
+  else if (b === BUY_ID) renderBuy();
   else if (b) renderListPage(b);
   else renderListsHome();
 }
@@ -92,6 +93,11 @@ function renderListsHome() {
       <a class="lst-card glass lst-auto" href="#/liste/mancanti">
         <span class="lst-ico" aria-hidden="true">${ghostIcon()}</span>
         <span class="lst-main"><b>Volumi mancanti</b><small>${md.vols ? `${md.vols} ${volWord(md.vols)} in ${md.rows.length} serie` : none ? 'La libreria è vuota' : 'Le serie sono tutte complete'}</small></span>
+        <span class="lst-go" aria-hidden="true">${ICON.chev}</span>
+      </a>
+      <a class="lst-card glass lst-auto lst-buy" href="#/liste/${BUY_ID}">
+        <span class="lst-ico" aria-hidden="true">${ICON.cart}</span>
+        <span class="lst-main"><b>Da comprare</b><small>${buyText(DB.lists[BUY_ID])}</small></span>
         <span class="lst-go" aria-hidden="true">${ICON.chev}</span>
       </a>
       ${none ? '' : `<button class="lst-card glass lst-share" type="button" id="lst-lib">
@@ -160,10 +166,16 @@ function renderMissing() {
         </div>
         ${md.vols ? `<div class="row lst-actions">${textTools()}</div>` : ''}
       </div>
-      ${md.rows.length ? `<ul class="lst-items">${md.rows.map(r => itemRowHTML(r.s, volsLabel(r.vols), r.vols.length)).join('')}</ul>` : ''}
+      ${md.rows.length ? `<ul class="lst-items">${md.rows.map(r => itemRowHTML(r.s, volsLabel(r.vols), r.vols.length, buyBtnHTML(r.s, r.vols))).join('')}</ul>` : ''}
       ${md.unknown.length ? `<p class="hint lst-unknown">Non contate perché non si sa quanti volumi hanno: ${md.unknown.map(s => `<a href="#/manga/${s.id}">${esc(titleOf(s))}</a>`).join(', ')}. Il totale si può scrivere nella pagina della serie.</p>` : ''}
     </section>`;
   bindTextTools(() => listText(title, md.rows.map(r => ({ t: titleOf(r.s), v: fmtRanges(r.vols) }))), from => openShareDialog('missing', null, title, from));
+  $$('[data-buy]', view).forEach(b => b.addEventListener('click', () => {
+    const r = md.rows.find(x => String(x.s.id) === b.dataset.buy); if (!r) return;
+    addToBuy(r.s, r.vols);
+    b.outerHTML = buyBtnHTML(r.s, r.vols);
+    toast(`In «Da comprare»: ${volsLabel(r.vols).toLowerCase()}`, { label: 'Apri', run: () => go(`#/liste/${BUY_ID}`) });
+  }));
 }
 
 function renderListPage(id) {
@@ -269,10 +281,10 @@ export function openListDialog(s, from) {
         <input class="field mono" id="dl-v" autocomplete="off" placeholder="Es. 3, 5-7" value="${miss?.length ? fmtRanges(miss) : ''}" aria-label="Volumi da mettere in lista" aria-describedby="dl-vh">
         <p class="hint" id="dl-vh">${miss?.length ? 'Ci sono già i volumi che ti mancano: cambiali come vuoi.' : 'Numeri separati da virgole, col trattino per gli intervalli.'}</p>
       </div>
-      ${lists.length ? `<p class="dl-lab">In quale lista?</p>
-      <ul class="dl-lists">${lists.map(l => { const it = inList(l); return `<li><button type="button" class="dl-pick" data-list="${esc(l.id)}"><span>${esc(l.name)}</span><small>${it ? `C'è già: ${esc(itemVols(it).toLowerCase())}` : countText(l)}</small></button></li>`; }).join('')}</ul>` : ''}
+      <p class="dl-lab">In quale lista?</p>
+      <ul class="dl-lists">${buyPickHTML(s)}${lists.map(l => { const it = inList(l); return `<li><button type="button" class="dl-pick" data-list="${esc(l.id)}"><span>${esc(l.name)}</span><small>${it ? `C'è già: ${esc(itemVols(it).toLowerCase())}` : countText(l)}</small></button></li>`; }).join('')}</ul>
       <div class="dl-new">
-        <input class="field" id="dl-name" maxlength="60" autocomplete="off" placeholder="${lists.length ? 'Oppure una lista nuova' : 'Nome della lista, es. Da comprare'}" aria-label="Nome di una nuova lista">
+        <input class="field" id="dl-name" maxlength="60" autocomplete="off" placeholder="${lists.length ? 'Oppure una lista nuova' : 'Nome della lista, es. Regali'}" aria-label="Nome di una nuova lista">
         <button class="btn${lists.length ? '' : ' primary'}" type="button" id="dl-create">${ICON.plus}Crea${lists.length ? '' : ' e aggiungi'}</button>
       </div>
       <p class="dl-err" id="dl-err" role="alert"></p>
@@ -292,6 +304,16 @@ export function openListDialog(s, from) {
       const set = parseRange($('#dl-v', dlg).value);
       if (!set) { err('Scrivi i volumi così: 3, 5-7'); $('#dl-v', dlg).focus(); return; }
       vols = [...set].sort((a, b) => a - b);
+    }
+    if (listIdTo === BUY_ID) {
+      // da comprare servono volumi precisi: "tutta la serie" = quelli che mancano
+      const all = mode === 'all' ? (miss?.length ? miss : null) : vols;
+      if (!all?.length) { setMode('some'); err('Per «Da comprare» scrivi quali volumi.'); $('#dl-v', dlg).focus(); return; }
+      addToBuy(lib || s, all);
+      dlg.close();
+      const btn = $('#to-list', view); if (btn) btn.innerHTML = `${ICON.list}Nelle liste`;
+      toast(`In «Da comprare»: ${volsLabel(all).toLowerCase()}`, { label: 'Apri', run: () => go(`#/liste/${BUY_ID}`) });
+      return;
     }
     const l = DB.lists[listIdTo]; if (!l) return;
     const old = inList(l), item = { ...itemSnap(lib || s), vols, addedAt: old?.addedAt || Date.now() };
@@ -315,6 +337,166 @@ export function openListDialog(s, from) {
   dlg.addEventListener('close', () => { dlg.remove(); from?.isConnected && from.focus(); });
   softDialog(dlg).showModal();
   (lists.length ? $('.dl-pick', dlg) : $('#dl-name', dlg))?.focus();
+}
+
+/* ---------------- Da comprare: lista speciale, con i prezzi ----------------
+   Una lista con id fisso (BUY_ID), salvata online come le altre (user_lists), fuori da "Le tue liste".
+   Ogni voce ha volumi precisi (mai "tutta la serie") e un prezzo a volume facoltativo, in centesimi (price).
+   Toccando un volume lo si segna preso: entra in libreria ed esce dalla lista. I volumi che intanto sono entrati
+   in libreria in altro modo (scheda, fotocamera, altro dispositivo) escono da soli quando la pagina si apre. */
+export const BUY_ID = 'dacomprare';
+const BUY_SHOW = 12; // volumi mostrati per serie; gli altri dietro "Altri N"
+function buyList(create) {
+  if (!DB.lists[BUY_ID] && create) {
+    const now = Date.now();
+    DB.lists[BUY_ID] = { id: BUY_ID, name: 'Da comprare', kind: 'buy', items: [], createdAt: now, updatedAt: now };
+    touchList(BUY_ID);
+  }
+  return DB.lists[BUY_ID] || null;
+}
+const euro = c => (c / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+const euroField = c => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
+// "5,90", "5.9", "6", "6 €" → centesimi; vuoto → null; altro → undefined (non valido)
+const parseEuro = v => {
+  const t = String(v).replace(/[\s€]/g, ''); if (!t) return null;
+  const m = t.match(/^(\d{1,4})(?:[.,](\d{1,2}))?$/);
+  return m ? Number(m[1]) * 100 + Number((m[2] || '0').padEnd(2, '0')) : undefined;
+};
+function buySum(l) {
+  let vols = 0, cents = 0, noPrice = 0;
+  for (const it of l ? itemsNow(l) : []) { const n = it.vols?.length || 0; vols += n; if (it.price != null) cents += it.price * n; else noPrice += n; }
+  return { vols, cents, noPrice };
+}
+const buyText = l => { const x = buySum(l); return x.vols ? `${x.vols} ${volWord(x.vols)}${x.cents ? `, ${euro(x.cents)}` : ''}` : 'Vuota'; };
+function sumText(x) {
+  if (!x.vols) return 'La lista è vuota.';
+  const head = `${x.vols} ${volWord(x.vols)} da comprare.`;
+  if (!x.cents) return `${head} Scrivi il prezzo per vedere il totale.`;
+  return `${head} Totale: <b class="mono">${euro(x.cents)}</b>${x.noPrice ? `, più ${x.noPrice} ${volWord(x.noPrice)} senza prezzo` : ''}.`;
+}
+const buyOf = id => DB.lists[BUY_ID]?.items.find(i => i.id === Number(id)) || null;
+export function addToBuy(s, vols) {
+  const l = buyList(true), it = l.items.find(i => i.id === Number(s.id)), own = new Set(DB.series[s.id]?.owned || []);
+  const add = vols.filter(n => !own.has(n));
+  if (it) Object.assign(it, itemSnap(DB.series[s.id] || s), { vols: [...new Set([...(it.vols || []), ...add])].sort((a, b) => a - b) });
+  else if (add.length) l.items.push({ ...itemSnap(DB.series[s.id] || s), vols: [...add].sort((a, b) => a - b), price: null, addedAt: Date.now() });
+  touchList(BUY_ID); save();
+}
+function buyClean(l) {
+  let changed = false;
+  l.items = l.items.filter(it => {
+    const own = new Set(DB.series[it.id]?.owned || []), v = (it.vols || []).filter(n => !own.has(n));
+    if (v.length !== (it.vols || []).length) { it.vols = v; changed = true; }
+    if (v.length) return true;
+    changed = true; return false;
+  });
+  if (changed) { touchList(l.id); save(); }
+}
+// pulsante "Da comprare" accanto a una serie dei mancanti: diventa una spunta quando i volumi sono già tutti in lista
+function buyBtnHTML(s, vols) {
+  const it = buyOf(s.id), all = it && vols.every(n => it.vols?.includes(n)), t = esc(titleOf(s));
+  return `<div class="lst-tools"><button class="btn ghost${all ? ' on' : ''}" type="button" data-buy="${s.id}" aria-label="${all ? `I volumi di ${t} sono già in Da comprare` : `Metti i volumi mancanti di ${t} in Da comprare`}" title="${all ? 'Già in Da comprare' : 'Metti in Da comprare'}">${all ? ICON.check : ICON.cart}</button></div>`;
+}
+function buyPickHTML(s) {
+  const it = buyOf(s.id);
+  return `<li><button type="button" class="dl-pick dl-buy" data-list="${BUY_ID}"><span>Da comprare</span><small>${it ? `C'è già: ${esc(volsLabel(it.vols).toLowerCase())}` : 'Con i prezzi e il totale'}</small></button></li>`;
+}
+function buyRowHTML(it) {
+  const s = itemSeries(it), t = esc(titleOf(s));
+  return `<li class="lst-item buy-item" style="--c:${esc(s.color || DB.settings.accent)}">
+    <a class="lst-cv" href="#/manga/${s.id}" tabindex="-1" aria-hidden="true">${s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy" decoding="async">` : ''}</a>
+    <div class="lst-txt">
+      <a class="lst-t" href="#/manga/${s.id}">${t}</a>
+      <div class="buy-vols" role="group" aria-label="Volumi di ${t} da comprare">${it.vols.map((n, k) => `<button type="button" class="buy-v mono" data-got="${it.id}" data-n="${n}" title="Segna come preso" aria-label="Volume ${n}: segna come preso"${k >= BUY_SHOW ? ' hidden' : ''}>${n}</button>`).join('')}${it.vols.length > BUY_SHOW ? `<button type="button" class="buy-more" data-more>Altri ${it.vols.length - BUY_SHOW}</button>` : ''}</div>
+    </div>
+    <div class="lst-tools"><button class="btn ghost" type="button" data-drop="${it.id}" aria-label="Togli ${t} da Da comprare" title="Togli dalla lista">${ICON.close}</button></div>
+    <div class="buy-price">
+      <label>Prezzo a volume<span class="buy-in"><input class="field mono" data-price="${it.id}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${euroField(it.price)}"><span aria-hidden="true">€</span></span></label>
+      <span class="buy-sub mono" data-sub="${it.id}">${it.price != null ? euro(it.price * it.vols.length) : ''}</span>
+    </div>
+  </li>`;
+}
+function renderBuy() {
+  const l = buyList(false);
+  if (l) buyClean(l);
+  const items = l ? itemsNow(l) : [];
+  view.innerHTML = `
+    ${listBack()}
+    <section class="lists buy">
+      <div class="lst-top">
+        <div class="lst-title">
+          <h1 class="h-title">Da comprare</h1>
+          <p class="sub" id="buy-sum">${sumText(buySum(l))}</p>
+        </div>
+        ${items.length ? `<div class="row lst-actions">${textTools()}</div>` : ''}
+      </div>
+      ${items.length
+        ? `<p class="hint buy-how">Tocca il numero di un volume quando l'hai preso: entra in libreria ed esce da qui.</p>
+           <ul class="lst-items">${items.map(buyRowHTML).join('')}</ul>`
+        : `<div class="empty glass lst-empty"><h2>Niente da comprare</h2><p>Aggiungi i volumi dalla pagina di una serie, con «Aggiungi a una lista», oppure dai volumi mancanti.</p><a class="btn primary" href="#/liste/mancanti">Volumi mancanti</a></div>`}
+    </section>`;
+  if (!l) return;
+  bindTextTools(() => {
+    const rows = itemsNow(l).map(it => ({ t: titleOf(itemSeries(it)), v: `${it.vols.length === 1 ? 'volume' : 'volumi'} ${fmtRanges(it.vols)}${it.price != null ? ` (${euro(it.price)} l'uno)` : ''}` }));
+    const x = buySum(l);
+    return listText('Da comprare', rows) + (x.cents ? `\n\nTotale: ${euro(x.cents)}${x.noPrice ? ` (più ${x.noPrice} ${volWord(x.noPrice)} senza prezzo)` : ''}` : '');
+  }, from => openShareDialog('list', BUY_ID, 'Da comprare', from));
+  // prezzo: il subtotale si aggiorna scrivendo, si salva uscendo dal campo
+  $$('[data-price]', view).forEach(inp => {
+    const it = () => l.items.find(i => i.id === Number(inp.dataset.price));
+    inp.addEventListener('input', () => {
+      const c = parseEuro(inp.value), cur = it(); if (!cur) return;
+      $(`[data-sub="${cur.id}"]`, view).textContent = c ? euro(c * cur.vols.length) : '';
+      inp.classList.toggle('bad', c === undefined);
+    });
+    inp.addEventListener('change', () => {
+      const c = parseEuro(inp.value), cur = it(); if (!cur) return;
+      if (c === undefined) { toast('Scrivi il prezzo così: 5,90'); return; }
+      cur.price = c; inp.value = euroField(c); inp.classList.remove('bad');
+      touchList(BUY_ID); save();
+      $('#buy-sum', view).innerHTML = sumText(buySum(l));
+    });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+  });
+  $$('[data-more]', view).forEach(b => b.addEventListener('click', () => { $$('.buy-v[hidden]', b.parentElement).forEach(x => (x.hidden = false)); b.remove(); }));
+  $$('[data-got]', view).forEach(b => b.addEventListener('click', () => gotVolume(Number(b.dataset.got), Number(b.dataset.n))));
+  $$('[data-drop]', view).forEach(b => b.addEventListener('click', () => {
+    const k = l.items.findIndex(i => i.id === Number(b.dataset.drop)); if (k < 0) return;
+    const [gone] = l.items.splice(k, 1);
+    touchList(BUY_ID); save(); renderBuy();
+    toast(`${titleOf(itemSeries(gone))} tolta da Da comprare`, { label: 'Annulla', run: () => {
+      const cur = buyList(true); if (cur.items.some(i => i.id === gone.id)) return;
+      cur.items.splice(Math.min(k, cur.items.length), 0, gone); touchList(BUY_ID); save();
+      if (location.hash === `#/liste/${BUY_ID}`) renderBuy();
+    } });
+  }));
+}
+// volume preso: in libreria (la serie entra se non c'era) e fuori dalla lista; "Annulla" rimette tutto com'era
+function gotVolume(id, n) {
+  const l = buyList(false), it = l?.items.find(i => i.id === id); if (!it) return;
+  const snap = { ...it }, k = l.items.indexOf(it), s0 = itemSeries(it);
+  const wasIn = !!DB.series[id];
+  if (!wasIn) ensureInLib({ id, titleRomaji: s0.titleRomaji, titleEnglish: s0.titleEnglish, titleNative: s0.titleNative, thumb: s0.thumb, cover: s0.thumb, color: s0.color, ...(s0.adult ? { ani18: true } : {}) });
+  const before = medalOf(DB.series[id]);
+  setVols(id, 'owned', [...(DB.series[id].owned || []), n]);
+  it.vols = it.vols.filter(x => x !== n);
+  if (!it.vols.length) l.items.splice(k, 1);
+  touchList(BUY_ID); save();
+  renderBuy();
+  const after = medalOf(DB.series[id]);
+  if (after && (RANK[after] || 0) > (RANK[before] || 0)) announceMedal(DB.series[id], after);
+  toast(`Volume ${n} di ${titleOf(s0)} in libreria`, { label: 'Annulla', run: () => {
+    const s = DB.series[id];
+    if (s) {
+      if (!wasIn && (s.owned || []).length <= 1 && !(s.read || []).length) bury(id);
+      else setVols(id, 'owned', (s.owned || []).filter(x => x !== n));
+    }
+    const cur = buyList(true), now = cur.items.find(i => i.id === id);
+    if (now) now.vols = [...new Set([...now.vols, n])].sort((a, b) => a - b);
+    else cur.items.splice(Math.min(k, cur.items.length), 0, { ...snap, vols: [n, ...(snap.vols || []).filter(x => x !== n)].sort((a, b) => a - b) });
+    touchList(BUY_ID); save();
+    if (location.hash === `#/liste/${BUY_ID}`) renderBuy();
+  } });
 }
 
 /* ---------------- Link pubblici in sola lettura ----------------
