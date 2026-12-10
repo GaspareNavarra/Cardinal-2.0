@@ -1079,30 +1079,13 @@ main:focus, main:focus-visible { outline: none; }
 .nav a[aria-current="page"]:focus-visible { outline: none; }
 .nav-mark { will-change: transform, width; }
 
-/* cambio pagina: la pagina nuova si "carica" dall'alto come una schermata del sistema */
-/* i nomi valgono solo durante il cambio (html.vt-on): un elemento con nome isola i backdrop-filter dei vetri */
-html.vt-on main { view-transition-name: page; }
-/* testata e menu restano sopra le pagine che entrano ed escono, e si vedono vivi (la pastiglia del menu scorre) */
-html.vt-on .top { view-transition-name: top; }
-html.vt-on .nav { view-transition-name: nav; }
-::view-transition-group(top), ::view-transition-group(nav) { animation: none; z-index: 10; }
-::view-transition-old(top), ::view-transition-old(nav) { display: none; }
-::view-transition-new(top), ::view-transition-new(nav) { animation: none; }
+/* cambio pagina (pageChange in app.js): la pagina vecchia è una copia ferma che sfuma, la nuova entra dal basso,
+   il libro toccato vola fino alla scheda. Niente View Transitions: fotografavano il menu e ne perdevano il vetro */
+.page-ghost { position: fixed; margin: 0; max-width: none; z-index: 1; pointer-events: none; }
+.book-fly { position: fixed; z-index: 15; object-fit: cover; border-radius: 3px; pointer-events: none; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
 /* la libreria messa da parte mentre è aperta una scheda (keepLibrary in app.js): invisibile, alta zero,
    ma con stile e impaginazione conservati; la larghezza resta la stessa, così al ritorno non si reimpagina */
-html.vt-on main.kept, main.kept { view-transition-name: none; content-visibility: hidden; contain-intrinsic-size: auto 0px; padding-top: 0; padding-bottom: 0; }
-::view-transition-old(root), ::view-transition-new(root) { animation: none; }
-::view-transition-group(page), ::view-transition-group(page-out) { animation: none; }
-::view-transition-old(page-out) { animation: vt-out .16s ease-out both; }
-::view-transition-new(page) { animation: vt-scan .38s cubic-bezier(.2, .8, .2, 1) both; }
-@keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }
-@keyframes vt-scan {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: none; }
-}
-/* il libro toccato vola fino alla scheda (e ritorno) */
-::view-transition-group(book) { animation-duration: .5s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); z-index: 5; }
-::view-transition-old(book), ::view-transition-new(book) { height: 100%; object-fit: cover; }
+main.kept { content-visibility: hidden; contain-intrinsic-size: auto 0px; padding-top: 0; padding-bottom: 0; }
 
 /* volumi: segnandolo il libro si posa nello slot; il segnalibro scende quando lo segni come letto */
 .vt.on.pop { animation: vt-place .45s cubic-bezier(.25, 1.4, .4, 1); }

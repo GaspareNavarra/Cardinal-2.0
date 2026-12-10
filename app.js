@@ -546,54 +546,75 @@ function moveNavMark() {
 addEventListener('resize', () => { const m = $('.nav-mark'); if (m) { m.style.transition = 'none'; moveNavMark(); m.offsetWidth; m.style.transition = ''; } });
 
 /* ---------------- Cambio pagina: dissolvenza e "libro che vola" ----------------
-   Con la View Transitions API la copertina (o il dorso) che tocchi sullo scaffale o tra i risultati
-   si sposta e si ingrandisce fino a diventare la copertina della scheda; tornando indietro rifà il percorso. */
-let bookId = null;
+   Animazione fatta sulla pagina vera, non con la View Transitions API: quella fotografa testata e menu durante
+   il cambio, e sul telefono il vetro del menu perdeva la sfocatura per un attimo (e non prendeva i tocchi).
+   La pagina vecchia diventa una copia ferma (main.page-ghost, fissa dov'era) che sfuma verso l'alto, quella nuova
+   entra dal basso; testata e menu restano vivi. La copertina (o il dorso) che tocchi vola fino alla scheda e,
+   tornando, rifà il percorso: un'immagine fissa (.book-fly) che va dalla posizione di partenza a quella d'arrivo. */
+let bookId = null, bookEl = null;
 const bookIn = (root, id) => root.querySelector(`.detail .holo img`) && detail?.id === Number(id) ? root.querySelector('.detail .holo img')
   : root.querySelector(`a[href="#/manga/${id}"] .face img, a[href="#/manga/${id}"] .cv img`) || root.querySelector(`a[href="#/manga/${id}"] .spine:not(.ghost)`);
-const nameBook = el => { if (el) el.style.viewTransitionName = 'book'; return el; };
-const clearBook = () => { $$('[style*="view-transition-name"]').forEach(el => (el.style.viewTransitionName = '')); bookId = null; };
+const clearBook = () => { bookId = null; bookEl = null; };
 document.addEventListener('click', e => {
   const a = e.target.closest('a.run, a.card');
   if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
-  clearBook();
   bookId = a.getAttribute('href').split('/').pop();
-  nameBook(a.querySelector('.face img, .cv img') || a.querySelector('.spine:not(.ghost)'));
+  bookEl = a.querySelector('.face img, .cv img') || a.querySelector('.spine:not(.ghost)');
 });
-function pageChange(run) {
-  if (!MOTION || !document.startViewTransition || document.hidden) { run(); clearBook(); return; }
-  // tornando dalla scheda, il libro parte dalla copertina grande
-  // (solo se la copertina si vede: se hai fatto scorrere la scheda, un libro che arriva da fuori schermo sembra un errore)
-  const cover = $('.detail .holo img', view);
-  if (!bookId && detail?.id && cover && onScreen(cover)) { bookId = String(detail.id); nameBook(cover); }
-  // la pagina che esce ha un nome suo: resta dov'era e sfuma. Con un nome solo, il browser la spostava
-  // nella posizione della pagina nuova (scorsa altrove) e per un attimo la scheda saltava deformata.
-  view.style.viewTransitionName = 'page-out';
-  document.documentElement.classList.add('vt-on');
-  const vt = document.startViewTransition(() => {
-    $$('[style*="view-transition-name"]').forEach(el => (el.style.viewTransitionName = ''));
-    run();
-    if (bookId) { const el = bookIn(view, bookId); if (el && onScreen(el)) nameBook(el); }
-  });
-  curVT = vt;
-  const mine = pageAnim = vt.finished.catch(() => {}).finally(() => {
-    if (pageAnim !== mine) return; // è già partito un altro cambio pagina
-    clearBook(); pageAnim = null; curVT = null;
-    document.documentElement.classList.remove('vt-on');
-  });
-}
 const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
-let pageAnim = null, curVT = null;
-// Durante il cambio pagina il browser mostra delle "foto" delle pagine e i tocchi non arrivano ai pulsanti veri:
-// sul telefono il menu sembrava bloccato per un attimo. Un tocco su menu o testata in quel momento chiude
-// l'animazione e preme la voce sotto il dito (cercata dalle posizioni, che sono già quelle della pagina nuova).
-document.addEventListener('click', e => {
-  if (!curVT || e.target !== document.documentElement) return;
-  const hit = [...document.querySelectorAll('.nav a, .top a, .top button')].find(el => { const r = el.getBoundingClientRect(); return r.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
-  if (!hit) return;
-  curVT.skipTransition();
-  hit.click();
-}, true);
+const imgOf = el => (el?.tagName === 'IMG' ? el.currentSrc || el.src : null);
+const PAGE_EASE = 'cubic-bezier(.2, .8, .2, 1)';
+let pageAnim = null, pageStop = null;
+function pageChange(run) {
+  pageStop?.(); // un cambio pagina ancora in corso finisce subito
+  if (!MOTION || document.hidden) { run(); clearBook(); return; }
+  const old = view;
+  // tornando dalla scheda il libro parte dalla copertina grande, solo se si vede
+  // (se hai fatto scorrere la scheda, un libro che arriva da fuori schermo sembra un errore)
+  const cover = $('.detail .holo img', old);
+  if (!bookId && detail?.id && cover && onScreen(cover)) { bookId = String(detail.id); bookEl = cover; }
+  const src = bookId && bookEl?.isConnected && onScreen(bookEl) ? bookEl : null;
+  const from = src?.getBoundingClientRect();
+  const box = old.getBoundingClientRect(); // la pagina vecchia è già impaginata: misurarla non costa
+  const kids = [...old.childNodes];
+  run();
+  // copia ferma della pagina vecchia: i suoi nodi, ormai staccati, oppure un duplicato se sono ancora in pagina
+  // (la libreria tenuta da parte aprendo una scheda)
+  const ghost = document.createElement('main');
+  ghost.className = 'page-ghost'; ghost.setAttribute('aria-hidden', 'true');
+  ghost.style.cssText = `top:${box.top}px;left:${box.left}px;width:${box.width}px`;
+  ghost.append(...kids.map(n => (n.isConnected ? n.cloneNode(true) : n)));
+  document.body.append(ghost);
+  // il libro: misure d'arrivo prima di far partire le animazioni (la pagina nuova si sposta mentre entra)
+  let fly = null, target = null;
+  if (from) {
+    const t = bookIn(view, bookId);
+    const img = imgOf(src) || imgOf(t);
+    if (t && img && onScreen(t)) {
+      target = t;
+      const to = t.getBoundingClientRect();
+      const left = ghost.contains(src) ? src : bookIn(ghost, bookId);
+      if (left) left.style.visibility = 'hidden';
+      t.style.visibility = 'hidden';
+      fly = Object.assign(document.createElement('img'), { src: img, alt: '', className: 'book-fly' });
+      document.body.append(fly);
+      const at = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      fly.anim = fly.animate([at(from), at(to)], { duration: 500, easing: PAGE_EASE, fill: 'forwards' });
+    }
+  }
+  const out = ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 160, easing: 'ease-out', fill: 'forwards' });
+  const inn = view.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: PAGE_EASE });
+  out.finished.then(() => ghost.remove(), () => {});
+  const stop = () => {
+    out.cancel(); ghost.remove(); inn.cancel();
+    if (fly) { fly.anim.cancel(); fly.remove(); }
+    if (target) target.style.visibility = '';
+    clearBook();
+    if (pageStop === stop) { pageStop = null; pageAnim = null; }
+  };
+  pageStop = stop;
+  pageAnim = Promise.all([inn.finished, fly?.anim.finished]).catch(() => {}).then(() => { if (pageStop === stop) stop(); });
+}
 // lavori che ridisegnano la pagina (dati arrivati dalla rete…) aspettano la fine del cambio pagina
 const afterPageChange = () => pageAnim || Promise.resolve();
 const go = h => (location.hash === h ? route() : (location.hash = h));
