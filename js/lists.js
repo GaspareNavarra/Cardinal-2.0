@@ -4,7 +4,7 @@ import { DB, Sync, buryList, save, signedIn, syncLoaded, touchList } from './sta
 import { titleOf, totalOf, volWord } from './util.js';
 import { NSFW, adultOf, cleanList, libList } from './nsfw.js';
 import { parseRange } from './series.js';
-import { ICON, toast } from './ui.js';
+import { ICON, softDialog, toast } from './ui.js';
 import { go, view } from './router.js';
 import { faceHTML, medalHTML, medalOf, runStyle, spinesHTML } from './library.js';
 import { profileOf } from './profile.js';
@@ -313,7 +313,7 @@ export function openListDialog(s, from) {
   $('#dl-v', dlg).addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); // tocco fuori dal riquadro
   dlg.addEventListener('close', () => { dlg.remove(); from?.isConnected && from.focus(); });
-  dlg.showModal();
+  softDialog(dlg).showModal();
   (lists.length ? $('.dl-pick', dlg) : $('#dl-name', dlg))?.focus();
 }
 
@@ -407,7 +407,7 @@ function openShareDialog(kind, listId, title, from) {
   if (!shareOf(kind, listId)) make();
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => { dlg.remove(); from?.isConnected && from.focus(); });
-  dlg.showModal();
+  softDialog(dlg).showModal();
   ($('#sh-copy', dlg) || $('#sh-make', dlg))?.focus();
 }
 

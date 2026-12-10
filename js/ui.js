@@ -1,5 +1,5 @@
 // Cardinal: interfaccia comune: avvisi, colori, icone.
-import { $, esc, luminance } from './core.js';
+import { $, MOTION, esc, luminance } from './core.js';
 import { DB } from './state.js';
 import { volWord } from './util.js';
 import { NSFW, NSFW_RED, libList } from './nsfw.js';
@@ -37,6 +37,22 @@ export function applySettings() {
   r.setProperty('--blur', st.blur + 'px');
   r.setProperty('--depth', st.depth);
   document.body.classList.toggle('scan', !!st.scan);
+}
+
+/* Pannelli (<dialog>) che entrano e escono in dissolvenza. close() aspetta la fine dell'animazione d'uscita;
+   anche Esc e i pulsanti dei form "dialog" passano di qui. Non per i pannelli obbligatori (aggiornamento). */
+export function softDialog(dlg) {
+  const real = HTMLDialogElement.prototype.close.bind(dlg);
+  let closing = false;
+  dlg.close = v => {
+    if (closing || !dlg.open) return;
+    if (!MOTION) { real(v); return; }
+    closing = true; dlg.classList.add('closing');
+    setTimeout(() => { real(v); dlg.classList.remove('closing'); closing = false; }, 280);
+  };
+  dlg.addEventListener('cancel', e => { e.preventDefault(); dlg.close(); });
+  dlg.addEventListener('submit', e => { if (e.target.method === 'dialog') { e.preventDefault(); dlg.close(e.submitter?.value ?? ''); } });
+  return dlg;
 }
 
 export const ICON = {

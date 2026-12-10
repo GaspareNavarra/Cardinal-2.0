@@ -7,7 +7,7 @@ import { Q_SEARCH, aniFresh, aniGet } from './anilist.js';
 import { aniQuery, fromMedia } from './mangadex.js';
 import { ensureInLib } from './series.js';
 import { ICON, toast, updateTopStat } from './ui.js';
-import { afterPageChange, view } from './router.js';
+import { afterPageChange, fadeIn, view } from './router.js';
 import { openScanner } from './scanner.js';
 
 /* ============================================================
@@ -139,6 +139,8 @@ export function drawResults() {
   st.innerHTML = g ? `${genreHead}<b class="sr-g">${esc(genreName(g))}</b><span>i ${res.length} manga più popolari</span>` : `${res.length} ${res.length === 1 ? 'risultato' : 'risultati'}`;
   $('#sr-back')?.addEventListener('click', closeGenre);
   box.innerHTML = res.map(cardHTML).join('');
+  const sig = res.map(r => r.id).join(',');
+  if (box.dataset.sig !== sig) { box.dataset.sig = sig; fadeIn(box); } // risultati nuovi: entrano morbidi
   bindQuickAdd(box, res, drawResults);
 }
 
@@ -179,6 +181,7 @@ function drawDiscover(on) {
   const box = $('#discover'); if (!box) return;
   box.hidden = !on;
   if (!on) { box.innerHTML = ''; return; }
+  const busy = new Set([...$$('.strip[aria-busy]', box)].map(s => s.id)); // strisce ancora in caricamento
   const recent = recentQs(), seed = recSeed();
   const recs = discoverData.recId === seed?.id ? discoverData.recs : null;
   const strip = (id, title, list, err, note = '') => `
@@ -207,6 +210,7 @@ function drawDiscover(on) {
   if (discoverData.trend) bindQuickAdd($('#dsc-trend', box), discoverData.trend, () => drawDiscover(true));
   if (recs?.length) bindQuickAdd($('#dsc-recs', box), recs, () => drawDiscover(true));
   $$('.strip', box).forEach(arrowScroller);
+  $$('.strip:not([aria-busy])', box).forEach(s => busy.has(s.id) && fadeIn(s)); // arrivate adesso
   loadDiscover();
 }
 

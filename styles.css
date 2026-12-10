@@ -1600,3 +1600,15 @@ button.lst-card { width: 100%; font: inherit; text-align: left; cursor: pointer;
 .news-dlg .hint a, .upd-dlg a { color: var(--accent); }
 .upd-dlg p { margin: 0; }
 .upd-dlg .dl-head { margin: 0; }
+
+/* Pannelli che entrano e escono in dissolvenza (softDialog in ui.js); anche quelli obbligatori entrano morbidi */
+.lst-dlg[open] { animation: dlg-in .45s cubic-bezier(.33, .1, .25, 1); }
+.lst-dlg[open]::backdrop { animation: dlg-fade .45s cubic-bezier(.33, .1, .25, 1); }
+.lst-dlg.closing { animation: dlg-out .28s cubic-bezier(.4, 0, .6, 1) forwards; }
+.lst-dlg.closing::backdrop { animation: dlg-fade .28s cubic-bezier(.4, 0, .6, 1) reverse forwards; }
+/* immagine non ancora arrivata: invisibile, poi entra in dissolvenza (router.js) */
+img.img-wait { opacity: 0 !important; }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes dlg-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
+@keyframes dlg-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .lst-dlg[open], .lst-dlg[open]::backdrop, .lst-dlg.closing, .lst-dlg.closing::backdrop { animation: none; } }

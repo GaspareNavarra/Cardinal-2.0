@@ -3,8 +3,8 @@ import { $, $$, MOTION, cssUrl, esc, hash } from './core.js';
 import { DB, save, settingsTouched } from './state.js';
 import { slotsOf, titleOf, totalOf, volWord } from './util.js';
 import { NSFW, bindMerge, libList } from './nsfw.js';
-import { ICON, toast } from './ui.js';
-import { restoreLibrary, view } from './router.js';
+import { ICON, softDialog, toast } from './ui.js';
+import { fadeSwap, restoreLibrary, view } from './router.js';
 
 /* ============================================================
    LIBRERIA
@@ -188,7 +188,7 @@ export function renderLibrary() {
     const on = b.dataset.look === 'art';
     DB.settings.faceOut = on; DB.settings.spineArt = on; settingsTouched(); save();
     $$('[data-look]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    drawShelves();
+    fadeSwap($('#shelves', view), drawShelves);
   }));
   bindMerge();
   drawShelves();
@@ -201,7 +201,7 @@ function setSort(key, flip = !!DB.settings.libFlip) {
   const b = $('#lib-dir');
   if (b) { b.setAttribute('aria-pressed', String(flip)); b.setAttribute('aria-label', dirLabel()); b.title = dirLabel(); }
   const dot = $('#lib-opts .lib-dot'); if (dot) dot.hidden = !sortCustom();
-  drawShelves();
+  fadeSwap($('#shelves', view), drawShelves);
 }
 
 // Telefono: al posto di menu e freccia c'è un'icona che apre questo pannello. Le scelte valgono subito.
@@ -231,7 +231,7 @@ function openSortPanel() {
   document.body.append(dlg);
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => dlg.remove());
-  dlg.showModal();
+  softDialog(dlg).showModal();
 }
 
 export function drawShelves() {

@@ -4,7 +4,7 @@ import { DB, Sync, UID, keyFor, persist, save, settingsTouched } from './state.j
 import { titleOf, totalOf } from './util.js';
 import { cleanList } from './nsfw.js';
 import { ICON, special, toast } from './ui.js';
-import { view } from './router.js';
+import { fadeSwap, view } from './router.js';
 import { MEDAL, medalHTML, medalOf } from './library.js';
 import { drawAccountButton, savedText } from './account.js';
 
@@ -225,7 +225,7 @@ export function renderProfile() {
   }));
 
   if (!profileEditing) {
-    $('#prof-edit').addEventListener('click', () => { profileEditing = true; renderProfile(); $('#pf-name')?.focus(); });
+    $('#prof-edit').addEventListener('click', () => { profileEditing = true; fadeSwap(view, () => { renderProfile(); $('#pf-name')?.focus(); }); });
     return;
   }
 
@@ -241,7 +241,7 @@ export function renderProfile() {
   $('#av-clear').addEventListener('click', () => { avatar = null; preview(); });
   $('#pf-bio').addEventListener('input', e => { $('#pf-count').textContent = `${e.target.value.length}/160`; });
   $('#pf-tag').addEventListener('input', e => { e.target.value = e.target.value.replace(/[^a-z0-9]/gi, '').toUpperCase(); });
-  $('#pf-cancel').addEventListener('click', () => { profileEditing = false; renderProfile(); });
+  $('#pf-cancel').addEventListener('click', () => { profileEditing = false; fadeSwap(view, renderProfile); });
   $('#profile-form').addEventListener('submit', async e => {
     e.preventDefault();
     const name = $('#pf-name').value.trim().replace(/\s+/g, ' ');

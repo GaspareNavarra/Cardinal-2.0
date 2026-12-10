@@ -4,6 +4,12 @@
 // Testi brevi, rivolti a chi usa l'app: cosa può fare ora, non come è fatto.
 export const NEWS = [
   {
+    v: '1.6', date: '2026-12-10',
+    items: [
+      ['Movimenti più morbidi', "All'apertura, nei pannelli e quando i contenuti cambiano, tutto entra ed esce con una dissolvenza lenta e leggera invece di comparire di colpo. Anche le copertine compaiono sfumando, appena sono pronte."],
+    ],
+  },
+  {
     v: '1.5', date: '2026-12-10',
     items: [
       ['Libreria più comoda su telefono', "L'ordine della libreria si sceglie da un'icona accanto al filtro: più spazio per gli scaffali."],

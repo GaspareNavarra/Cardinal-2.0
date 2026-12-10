@@ -118,7 +118,50 @@ document.addEventListener('click', e => {
 const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
 const imgOf = el => (el?.tagName === 'IMG' ? el.currentSrc || el.src : null);
 const PAGE_EASE = 'cubic-bezier(.2, .8, .2, 1)';
-let pageAnim = null, pageStop = null;
+// dissolvenze: partenza e arrivo dolci (con PAGE_EASE quasi tutto il cambio avveniva nei primi 100 ms e sembrava uno scatto)
+const SOFT_EASE = 'cubic-bezier(.33, .1, .25, 1)';
+const PAGE_IN = [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }];
+let pageAnim = null, pageStop = null, pageRun = false;
+// Prima pagina dopo l'avvio: entra come nei cambi pagina (dal basso, in dissolvenza), invece di comparire di colpo.
+export function enterPage() {
+  if (!MOTION || document.hidden) return;
+  pageStop?.();
+  const inn = view.animate(PAGE_IN, { duration: 700, easing: SOFT_EASE });
+  const stop = () => { inn.cancel(); if (pageStop === stop) { pageStop = null; pageAnim = null; } };
+  pageStop = stop;
+  pageAnim = inn.finished.catch(() => {}).then(() => { if (pageStop === stop) stop(); });
+}
+/* Cambi dentro la pagina, morbidi come i cambi pagina (richiesta dell'utente: niente comparse di colpo).
+   fadeIn: un pezzo appena disegnato entra in dissolvenza. fadeSwap: il contenuto vecchio sfuma, poi entra il nuovo.
+   fadeNew: ridisegna e fa entrare solo i pezzi che prima non c'erano (dati arrivati dalla rete); durante un cambio
+   pagina non fa niente, ci pensa già l'animazione della pagina. Solo opacity: niente ricalcoli. */
+export function fadeIn(el, ms = 420) {
+  if (!MOTION || !el || document.hidden) return;
+  el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: SOFT_EASE });
+}
+// due fotogrammi: il contenuto nuovo viene impaginato e disegnato mentre è ancora trasparente, poi entra
+// (partire subito faceva saltare i primi fotogrammi della dissolvenza, occupati dal disegno)
+const painted = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
+const swaps = new WeakMap();
+export function fadeSwap(el, run) {
+  if (!MOTION || !el || document.hidden) { run(); return; }
+  const token = {}; swaps.set(el, token);
+  el.getAnimations().forEach(a => a.cancel());
+  el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: SOFT_EASE, fill: 'forwards' }).finished.then(() => {
+    if (swaps.get(el) !== token) return; // nel frattempo è partito un altro cambio: vince l'ultimo
+    run(); // resta trasparente (fill: forwards) finché il nuovo non è disegnato
+    painted(() => {
+      if (swaps.get(el) !== token) return;
+      el.getAnimations().forEach(a => a.cancel());
+      if (el.isConnected) fadeIn(el);
+    });
+  }, () => {});
+}
+export function fadeNew(root, sels, run) {
+  const had = pageRun || !MOTION ? null : sels.map(s => !!root.querySelector(s));
+  run();
+  if (had) sels.forEach((s, i) => { if (!had[i]) root.querySelectorAll(s).forEach(el => fadeIn(el)); });
+}
 function pageChange(run) {
   pageStop?.(); // un cambio pagina ancora in corso finisce subito
   if (!MOTION || document.hidden) { run(); clearBook(); return; }
@@ -131,7 +174,8 @@ function pageChange(run) {
   const from = src?.getBoundingClientRect();
   const box = old.getBoundingClientRect(); // la pagina vecchia è già impaginata: misurarla non costa
   const kids = [...old.childNodes];
-  run();
+  pageRun = true;
+  try { run(); } finally { pageRun = false; }
   // copia ferma della pagina vecchia: i suoi nodi, ormai staccati, oppure un duplicato se sono ancora in pagina
   // (la libreria tenuta da parte aprendo una scheda)
   const ghost = document.createElement('main');
@@ -153,11 +197,11 @@ function pageChange(run) {
       fly = Object.assign(document.createElement('img'), { src: img, alt: '', className: 'book-fly' });
       document.body.append(fly);
       const at = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-      fly.anim = fly.animate([at(from), at(to)], { duration: 500, easing: PAGE_EASE, fill: 'forwards' });
+      fly.anim = fly.animate([at(from), at(to)], { duration: 560, easing: PAGE_EASE, fill: 'forwards' });
     }
   }
-  const out = ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 160, easing: 'ease-out', fill: 'forwards' });
-  const inn = view.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: PAGE_EASE });
+  const out = ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 260, easing: SOFT_EASE, fill: 'forwards' });
+  const inn = view.animate(PAGE_IN, { duration: 560, easing: SOFT_EASE });
   out.finished.then(() => ghost.remove(), () => {});
   const stop = () => {
     out.cancel(); ghost.remove(); inn.cancel();
@@ -168,6 +212,27 @@ function pageChange(run) {
   };
   pageStop = stop;
   pageAnim = Promise.all([inn.finished, fly?.anim.finished]).catch(() => {}).then(() => { if (pageStop === stop) stop(); });
+}
+/* Immagini che arrivano dalla rete (copertine, risultati, scheda): restano trasparenti finché non sono pronte,
+   poi entrano in dissolvenza, invece di comparire di colpo a pezzi. Solo nelle pagine e nei pannelli; non nella
+   copia ferma della pagina vecchia. Il valore d'arrivo è quello del CSS (keyframe implicito: alcune sono velate). */
+if (MOTION && 'MutationObserver' in window) {
+  const shown = img => {
+    img.classList.remove('img-wait');
+    if (!document.hidden && img.naturalWidth) img.animate([{ opacity: 0, offset: 0 }], { duration: 480, easing: SOFT_EASE });
+  };
+  const wait = img => {
+    if (img.complete || img.classList.contains('img-wait') || !img.closest('main, dialog') || img.closest('.page-ghost')) return;
+    img.classList.add('img-wait');
+    img.addEventListener('load', () => shown(img), { once: true });
+    img.addEventListener('error', () => img.classList.remove('img-wait'), { once: true });
+  };
+  new MutationObserver(list => {
+    for (const m of list) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.tagName === 'IMG') wait(n); else if (n.firstElementChild) n.querySelectorAll('img').forEach(wait);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
 }
 // lavori che ridisegnano la pagina (dati arrivati dalla rete…) aspettano la fine del cambio pagina
 export const afterPageChange = () => pageAnim || Promise.resolve();

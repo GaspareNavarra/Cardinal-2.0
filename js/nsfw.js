@@ -1,7 +1,7 @@
 // Cardinal: modalità +18.
 import { $, MOTION } from './core.js';
 import { DB, save, settingsTouched, signedIn } from './state.js';
-import { ICON, applySettings, toast, updateTopStat } from './ui.js';
+import { ICON, applySettings, softDialog, toast, updateTopStat } from './ui.js';
 import { dropKept, navCount, page, route, view } from './router.js';
 import { renderLibrary } from './library.js';
 import { discoverData, searchState } from './search.js';
@@ -73,7 +73,7 @@ function nsfwRequest() {
   });
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => dlg.remove());
-  dlg.showModal();
+  softDialog(dlg).showModal();
 }
 
 function setNsfw(on) {

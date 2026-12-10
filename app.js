@@ -17,7 +17,7 @@ import { DB, persist, setStarted, setSync, setSyncFailed, setSyncLoaded, signedI
 import { bindNsfwGesture } from './js/nsfw.js';
 import { refreshItalian } from './js/italia.js';
 import { applySettings } from './js/ui.js';
-import { entryId, newEntryId, route, setCurEntry } from './js/router.js';
+import { enterPage, entryId, newEntryId, route, setCurEntry } from './js/router.js';
 import { drawAccountButton, drawNet, onRemoteChange, onSyncState, renderArrival, renderAuth, renderNewPassword } from './js/account.js';
 import { shareData } from './js/lists.js';
 import { bootSequence, googleArrival } from './js/boot.js';
@@ -60,6 +60,7 @@ Promise.race([syncLoaded, new Promise(r => setTimeout(r, noSession ? 0 : 6000))]
     }
     if (!location.hash) history.replaceState(null, '', '#/');
     route();
+    enterPage();
     drawAccountButton();
     if (!signedIn()) { if (newsSeen() == null) markNewsSeen(); } // chi arriva adesso non ha niente da recuperare
     else setTimeout(showNews, 900); // dopo la libreria, che si vede prima

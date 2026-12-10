@@ -8,7 +8,7 @@ import { itFetch, itFresh, itOf } from './italia.js';
 import { aniQuery, fromMedia, mdCover, mdLoad, mdOf, mdURL } from './mangadex.js';
 import { ensureInLib, mergeInfo, parseRange, setVols } from './series.js';
 import { ICON, toast, updateTopStat } from './ui.js';
-import { afterPageChange, navCount, view } from './router.js';
+import { afterPageChange, fadeIn, fadeNew, navCount, view } from './router.js';
 import { RANK, medalLine, medalOf } from './library.js';
 import { arrowScroller, searchState } from './search.js';
 import { listsWith, openListDialog } from './lists.js';
@@ -55,6 +55,9 @@ export function backButton() {
 }
 
 export function drawDetail() {
+  fadeNew(view, ['.detail', '#desc', '.holo img', '.it-st'], drawDetailNow);
+}
+function drawDetailNow() {
   const { s, loading, error, id } = detail;
   if (!NSFW && (adultOf(DB.series[id]) || adultOf(s))) {
     view.innerHTML = `${backButton()}
@@ -166,6 +169,7 @@ export function drawCovers() {
   const nums = d ? Object.keys(d.covers || {}).map(Number).sort((a, b) => a - b) : [];
   box.hidden = !nums.length;
   if (!nums.length) { box.innerHTML = ''; return; }
+  const fresh = !box.childElementCount;
   const owned = new Set(DB.series[id]?.owned || []);
   const extra = nums.reduce((k, n) => k + Math.max(0, mdVariants(d, n).length - 1), 0);
   box.innerHTML = `
@@ -183,6 +187,7 @@ export function drawCovers() {
       }).join('')}
     </div>`;
   $$('[data-cv]', box).forEach(b => b.addEventListener('click', () => openCoverViewer(Number(b.dataset.cv), 0, b)));
+  if (fresh) fadeIn(box);
   arrowScroller($('.cv-row', box));
 }
 

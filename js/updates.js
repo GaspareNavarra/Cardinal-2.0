@@ -2,7 +2,7 @@
 import { $, esc } from './core.js';
 import { persist, signedIn } from './state.js';
 import { NSFW } from './nsfw.js';
-import { ICON } from './ui.js';
+import { ICON, softDialog } from './ui.js';
 import { view } from './router.js';
 import { backButton, bindBack } from './detail.js';
 import { NEWS } from '../news.js';
@@ -38,7 +38,7 @@ export function showNews() {
   $('a', dlg).addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => { markNewsSeen(); dlg.remove(); });
-  dlg.showModal();
+  softDialog(dlg).showModal();
 }
 
 export function renderNews() {
