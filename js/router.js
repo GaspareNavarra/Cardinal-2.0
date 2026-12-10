@@ -121,13 +121,21 @@ const PAGE_EASE = 'cubic-bezier(.2, .8, .2, 1)';
 // dissolvenze: partenza e arrivo dolci (con PAGE_EASE quasi tutto il cambio avveniva nei primi 100 ms e sembrava uno scatto)
 const SOFT_EASE = 'cubic-bezier(.33, .1, .25, 1)';
 const PAGE_IN = [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }];
+// cambio pagina in due tempi (richiesta dell'utente: "lento e scenico"): prima sfuma la pagina vecchia, poi entra la nuova
+const PAGE_OUT_MS = 320, PAGE_IN_MS = 560;
+/* Su iPhone, ogni tanto, a fine animazione la pagina nuova restava non disegnata finché non si scorreva.
+   Un ritocco minimo dell'opacità obbliga Safari a ridisegnarla; il timer di riserva chiude l'animazione
+   anche se il browser non la dà mai per finita. */
+const repaint = el => { if (!el?.isConnected) return; el.style.opacity = '.999'; requestAnimationFrame(() => { el.style.opacity = ''; }); };
 let pageAnim = null, pageStop = null, pageRun = false;
 // Prima pagina dopo l'avvio: entra come nei cambi pagina (dal basso, in dissolvenza), invece di comparire di colpo.
 export function enterPage() {
   if (!MOTION || document.hidden) return;
   pageStop?.();
   const inn = view.animate(PAGE_IN, { duration: 700, easing: SOFT_EASE });
-  const stop = () => { inn.cancel(); if (pageStop === stop) { pageStop = null; pageAnim = null; } };
+  const el = view;
+  const stop = () => { inn.cancel(); clearTimeout(guard); repaint(el); if (pageStop === stop) { pageStop = null; pageAnim = null; } };
+  const guard = setTimeout(() => { if (pageStop === stop) stop(); }, 700 + 500);
   pageStop = stop;
   pageAnim = inn.finished.catch(() => {}).then(() => { if (pageStop === stop) stop(); });
 }
@@ -200,20 +208,23 @@ function pageChange(run) {
       fly = Object.assign(document.createElement('img'), { src: img, alt: '', className: 'book-fly' });
       document.body.append(fly);
       const at = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-      fly.anim = fly.animate([at(from), at(to)], { duration: 560, easing: PAGE_EASE, fill: 'forwards' });
+      fly.anim = fly.animate([at(from), at(to)], { duration: PAGE_OUT_MS + PAGE_IN_MS - 80, easing: PAGE_EASE, fill: 'forwards' });
     }
   }
-  const out = ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 260, easing: SOFT_EASE, fill: 'forwards' });
-  const inn = view.animate(PAGE_IN, { duration: 560, easing: SOFT_EASE });
+  const out = ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: PAGE_OUT_MS, easing: SOFT_EASE, fill: 'forwards' });
+  // la nuova aspetta che la vecchia sia sparita (fill: backwards = invisibile nell'attesa)
+  const inn = view.animate(PAGE_IN, { duration: PAGE_IN_MS, delay: PAGE_OUT_MS, easing: SOFT_EASE, fill: 'backwards' });
+  const el = view;
   out.finished.then(() => ghost.remove(), () => {});
   const stop = () => {
-    out.cancel(); ghost.remove(); inn.cancel();
+    out.cancel(); ghost.remove(); inn.cancel(); clearTimeout(guard); repaint(el);
     if (fly) { fly.anim.cancel(); fly.remove(); }
     if (target) target.style.visibility = '';
     clearBook();
     if (pageStop === stop) { pageStop = null; pageAnim = null; }
   };
   pageStop = stop;
+  const guard = setTimeout(() => { if (pageStop === stop) stop(); }, PAGE_OUT_MS + PAGE_IN_MS + 500);
   pageAnim = Promise.all([inn.finished, fly?.anim.finished]).catch(() => {}).then(() => { if (pageStop === stop) stop(); });
 }
 /* Immagini che arrivano dalla rete (copertine, risultati, scheda): restano trasparenti finché non sono pronte,

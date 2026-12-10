@@ -33,12 +33,13 @@ export function showNews() {
   dlg.innerHTML = `
     <form class="dl-in glass" method="dialog">
       <div class="dl-head"><h2 id="nw-h">Novità di Cardinal</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
-      ${fresh.map(newsHTML).join('')}
+      <div class="nw-scroll">${fresh.map(newsHTML).join('')}</div>
       <div class="row sh-acts"><button class="btn primary" value="ok">Ho capito</button></div>
       <p class="hint">Per rileggerle quando vuoi: <a href="#/novita">Sistema › Novità</a>.</p>
     </form>`;
   document.body.append(dlg);
   $('a', dlg).addEventListener('click', () => dlg.close());
+  scrollHint($('.nw-scroll', dlg));
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => { markNewsSeen(); dlg.remove(); });
   softDialog(dlg).showModal();

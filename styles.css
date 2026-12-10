@@ -1445,9 +1445,9 @@ body.scan-on .toast { z-index: 80; }
 .lst-empty { margin-top: 0; }
 
 /* finestra "Aggiungi a una lista" */
-.lst-dlg { padding: 0; border: 0; background: transparent; color: var(--ink); width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); overflow: visible; }
+.lst-dlg { padding: 0; border: 0; background: transparent; color: var(--ink); width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--safe-b) - 32px); overflow: visible; }
 .lst-dlg::backdrop { background: rgba(5, 6, 16, .6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-.dl-in { display: grid; gap: 14px; padding: 18px 18px 16px; background: var(--panel-strong); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; }
+.dl-in { display: grid; gap: 14px; padding: 18px 18px 16px; background: var(--panel-strong); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--safe-b) - 32px); overflow-y: auto; overscroll-behavior: contain; }
 .dl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px -6px -6px 0; }
 .dl-head h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
 .dl-x { width: 40px; padding: 0; }
@@ -1598,6 +1598,9 @@ button.lst-card { width: 100%; font: inherit; text-align: left; cursor: pointer;
 .nw-list span { color: var(--dim); font-size: var(--t-sm); line-height: 1.45; }
 .news-dlg { width: min(500px, calc(100vw - 24px)); }
 .news-dlg .nw-ver + .nw-list { margin-top: -4px; }
+/* titolo e "Ho capito" restano fermi, scorre solo l'elenco (con la sfumatura di scrollHint) */
+.news-dlg .dl-in { display: flex; flex-direction: column; overflow: hidden; }
+.news-dlg .nw-scroll { display: grid; gap: 14px; min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; margin: 0 -18px; padding: 2px 18px 8px; }
 .news-dlg .hint a, .upd-dlg a { color: var(--accent); }
 .upd-dlg p { margin: 0; }
 .upd-dlg .dl-head { margin: 0; }
