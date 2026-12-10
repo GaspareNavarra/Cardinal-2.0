@@ -6,17 +6,17 @@ export const NEWS = [
   {
     v: '1.4', date: '2026-12-10',
     items: [
-      ['Novità e aggiornamenti', "Quando esce una versione nuova Cardinal te lo dice e si aggiorna con un tocco, senza reinstallare l'app. Poi ti mostra cosa è cambiato."],
-      ['Modalità +18', 'Tieni premuto il logo: si apre una libreria separata per i manga per adulti, che puoi anche unire a quella normale.'],
+      ['Novità e aggiornamenti', "Quando esce una versione nuova Cardinal lo segnala e si aggiorna con un tocco, senza reinstallare l'app. Subito dopo mostra cosa è cambiato."],
+      ['Modalità +18', 'Tenendo premuto il logo si apre una libreria separata per i manga per adulti, che si può anche unire a quella normale.'],
       ['Grafica più efficiente', "L'app disegna solo quello che serve: pagine più rapide e scorrimento più fluido, anche con librerie grandi."],
       ['Fotocamera più precisa', 'Il codice a barre si legge prima e la serie giusta viene riconosciuta più spesso.'],
-      ['Più ordine dietro le quinte', "L'app è stata riorganizzata in parti più piccole e separate: per te non cambia nulla, ma le prossime novità arriveranno prima e con meno errori."],
+      ['Più ordine dietro le quinte', "L'app è stata riorganizzata in parti più piccole e separate: non cambia nulla, ma le prossime novità arriveranno prima e con meno errori."],
     ],
   },
   {
     v: '1.3', date: '2026-12-09',
     items: [
-      ['Volumi con la fotocamera', 'Inquadra il codice a barre sul retro del volume: Cardinal trova la serie e lo segna.'],
+      ['Volumi con la fotocamera', 'Basta inquadrare il codice a barre sul retro del volume: Cardinal trova la serie e lo segna.'],
       ['Liste', 'Volumi mancanti e liste con un nome, da condividere con un link in sola lettura.'],
       ['Cerca', 'Suggerimenti e generi quando la ricerca è vuota.'],
       ['iPhone', 'Testata e menu sistemati, niente rimbalzo della pagina.'],
@@ -41,7 +41,7 @@ export const NEWS = [
   {
     v: '1.0', date: '2026-12-01',
     items: [
-      ['Cardinal', 'I tuoi manga sugli scaffali, volume per volume, salvati sul tuo account.'],
+      ['Cardinal', 'I manga sugli scaffali, volume per volume, salvati per account.'],
       ['Profilo', 'Medaglie per le serie complete e obiettivi da sbloccare.'],
     ],
   },

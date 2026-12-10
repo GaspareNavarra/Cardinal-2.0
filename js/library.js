@@ -25,8 +25,8 @@ export function setShelvesEntered(v) { shelvesEntered = v; }
 /* ---------------- Medaglie per serie ---------------- */
 // Oro: hai tutti i volumi pubblicati. Platino: li hai tutti e li hai letti tutti.
 export const MEDAL = {
-  au: { sym: 'Au', name: 'Oro', text: 'hai tutta la serie' },
-  pt: { sym: 'Pt', name: 'Platino', text: "hai tutta la serie e l'hai letta tutta" },
+  au: { sym: 'Au', name: 'Oro', text: 'completata' },
+  pt: { sym: 'Pt', name: 'Platino', text: 'serie completata e letta tutta' },
 };
 export const RANK = { au: 1, pt: 2 };
 function covers(arr, t) { const st = new Set(arr || []); for (let i = 1; i <= t; i++) if (!st.has(i)) return false; return true; }
@@ -41,10 +41,10 @@ const missingIn = (arr, t) => { const st = new Set(arr || []); let n = 0; for (l
 export function medalLine(s) {
   const t = totalOf(s); if (!t) return '';
   const m = medalOf(s);
-  if (m === 'pt') return `<div class="medal-line">${medalHTML('pt')}<p><b>Platino.</b> Hai tutta la serie e l'hai letta tutta.</p></div>`;
-  if (m === 'au') { const n = missingIn(s.read, t); return `<div class="medal-line">${medalHTML('au')}<p><b>Oro.</b> Hai tutta la serie. Leggi ancora ${n} ${volWord(n)} per il platino.</p></div>`; }
+  if (m === 'pt') return `<div class="medal-line">${medalHTML('pt')}<p><b>Platino.</b> Serie completata e letta tutta.</p></div>`;
+  if (m === 'au') { const n = missingIn(s.read, t); return `<div class="medal-line">${medalHTML('au')}<p><b>Oro.</b> Serie completata, ancora ${n} ${volWord(n)} da leggere per arrivare a Platino.</p></div>`; }
   const n = missingIn(s.owned, t);
-  return `<div class="medal-line">${medalHTML('au', 'locked')}<p>Ti ${n === 1 ? 'manca' : 'mancano'} ${n} ${volWord(n)} per l'oro.</p></div>`;
+  return `<div class="medal-line">${medalHTML('au', 'locked')}<p>${n === 1 ? 'Manca' : 'Mancano'} ${n} ${volWord(n)} per l'Oro.</p></div>`;
 }
 
 const spineH = s => 118 + (hash(s.id) % 6) * 8; // ogni serie ha la sua altezza, come i formati reali

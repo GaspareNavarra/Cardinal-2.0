@@ -136,12 +136,12 @@ export function renderWelcome() {
         <li class="glass"><span class="wl-ico mono" aria-hidden="true">IT</span>
           <h2>Pensato per l'edizione italiana</h2><p>Conta i volumi usciti in Italia e mostra la copertina di ogni volume, con le variant quando ci sono.</p></li>
         <li class="glass"><span class="wl-ico wl-medals" aria-hidden="true">${medalHTML('au')}${medalHTML('pt')}</span>
-          <h2>Oro e platino</h2><p>La medaglia d'oro quando hai tutta la serie, il platino quando l'hai anche letta tutta. E ${ACHIEVEMENTS.length} obiettivi da sbloccare.</p></li>
+          <h2>Oro e platino</h2><p>La medaglia d'oro per la serie completa, il platino quando è anche letta tutta. E ${ACHIEVEMENTS.length} obiettivi da sbloccare.</p></li>
         <li class="glass"><span class="wl-ico" aria-hidden="true">${ICON.device}</span>
           <h2>Sul telefono e sul computer</h2><p>Si installa sulla schermata Home come un'app e funziona anche offline. Su ogni dispositivo ritrovi la stessa libreria.</p></li>
       </ul>
       <div class="wl-end">
-        <p>Gratis e senza pubblicità. Ti serve solo un'email o un account Google.</p>
+        <p>Gratis e senza pubblicità. Basta un'email o un account Google.</p>
         <a class="btn primary" href="#/accesso/nuovo">Crea un account</a>
       </div>
       <footer class="wl-foot">
@@ -247,7 +247,7 @@ let waitTimer = null;
 function renderWaiting(email, pass) {
   view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi cur">in attesa della conferma</span>`, `
     <h1 class="gate-title">Controlla la tua email</h1>
-    <p class="gate-lead">Ti abbiamo mandato un link a <b>${esc(email)}</b>. Aprilo per attivare l'account: appena lo fai, da qui entri in automatico.</p>
+    <p class="gate-lead">Abbiamo mandato un link a <b>${esc(email)}</b>. Il link attiva l'account: appena è aperto, da qui l'accesso avviene in automatico.</p>
     <p class="status mono" id="wait-msg" role="status"><span class="cur">in attesa della conferma</span></p>
     <div class="row">
       <button class="btn" type="button" id="wait-resend">Invia di nuovo la mail</button>
@@ -285,14 +285,14 @@ const backToLogin = () => { view.innerHTML = ''; renderLogin(); };
 function renderForgot(email = '') {
   view.innerHTML = loginFrame(`<span>system call</span>\n<span class="hi cur">recupero accesso</span>`, `
     <h1 class="gate-title" id="forgot-title">Password dimenticata</h1>
-    <p class="gate-lead">Scrivi l'email del tuo account: ti mandiamo un link per sceglierne una nuova.</p>
+    <p class="gate-lead">Arriverà un link alla mail per il reset della password.</p>
     <form class="auth gate-form" id="forgot-form" aria-labelledby="forgot-title">
       <label>Email<input class="field" id="forgot-email" type="email" autocomplete="email" inputmode="email" required value="${esc(email)}"></label>
       <button class="btn primary gate-go" type="submit" id="forgot-go">Invia il link</button>
       <p class="status mono" id="forgot-msg" role="status"></p>
     </form>
     <div class="row"><button class="btn ghost" type="button" id="forgot-back">Torna all'accesso</button></div>
-    <p class="hint">Entri con Google? Non ti serve: usa "Continua con Google".</p>`);
+    <p class="hint">Con Google non serve: basta "Continua con Google".</p>`);
   $('#forgot-back').addEventListener('click', backToLogin);
   $('#forgot-form').addEventListener('submit', async e => {
     e.preventDefault();
@@ -307,7 +307,7 @@ function renderForgot(email = '') {
 function renderResetSent(email) {
   view.innerHTML = loginFrame(`<span>system call</span>\n<span>recupero accesso</span>\n<span class="ok">link inviato</span>`, `
     <h1 class="gate-title">Controlla la tua email</h1>
-    <p class="gate-lead">Se <b>${esc(email)}</b> ha un account Cardinal, ti è arrivato un link. Aprilo per scegliere la nuova password: poi entri da solo.</p>
+    <p class="gate-lead">Se <b>${esc(email)}</b> ha un account Cardinal, è arrivato un link. Il link porta alla scelta della nuova password, poi l'accesso è automatico.</p>
     <p class="status mono" id="sent-msg" role="status"></p>
     <div class="row">
       <button class="btn" type="button" id="sent-again" disabled>Invia di nuovo</button>
@@ -344,7 +344,6 @@ export function renderNewPassword(a) {
   }
   view.innerHTML = loginFrame(`<span>system call</span>\n<span>recupero accesso</span>\n<span class="hi cur">nuova password</span>`, `
     <h1 class="gate-title" id="np-title">Nuova password</h1>
-    <p class="gate-lead">Scegli la nuova password per <b>${esc(Sync.state.email || '')}</b>.</p>
     <form class="auth gate-form" id="np-form" aria-labelledby="np-title">
       <label>Nuova password<input class="field" id="np-pass" type="password" autocomplete="new-password" minlength="6" required>
         <small class="gate-pw-hint">Almeno 6 caratteri.</small></label>
@@ -371,7 +370,7 @@ export function renderArrival(a) {
     const used = /expired|invalid|otp/i.test(`${a.code} ${a.text}`);
     view.innerHTML = loginFrame(`<span>system call</span>\n<span>verifica email</span>\n<span class="bad">link non valido</span>`, `
       <h1 class="gate-title">Link non valido</h1>
-      <p class="gate-lead">${used ? 'Il link di conferma è scaduto o è già stato usato.' : 'Il link di conferma non funziona.'} Se hai già confermato l'email, accedi normalmente. Altrimenti accedi con email e password: ti proporrò di mandarti una nuova mail.</p>
+      <p class="gate-lead">${used ? 'Il link di conferma è scaduto o è già stato usato.' : 'Il link di conferma non funziona.'} Se l'email è già confermata, basta accedere normalmente. Altrimenti, accedendo con email e password, Cardinal propone di mandare una nuova mail.</p>
       <div class="row"><button class="btn primary" type="button" id="arr-go">Vai all'accesso</button></div>`);
     $('#arr-go').addEventListener('click', () => go('#/accesso'));
     return;
@@ -379,12 +378,12 @@ export function renderArrival(a) {
   // Il conto alla rovescia è una mensola di 5 dorsi fantasma: ne arriva uno al secondo, a fila completa si entra.
   const SECS = 5;
   const email = signedIn() ? Sync.state.email : null;
-  const where = () => (signedIn() ? 'Entri nella tua libreria' : "Ti porto all'accesso");
+  const where = () => (signedIn() ? 'Entri nella libreria' : 'Ritorno alla login');
   const left = n => `${where()} tra ${n} ${n === 1 ? 'secondo' : 'secondi'}`;
   view.innerHTML = loginFrame(`<span>system call</span>\n<span>verifica email</span>\n<span class="ok">identità confermata</span>`, `
     <div class="ok-mark" aria-hidden="true">${ICON.check}</div>
     <h1 class="gate-title">Email confermata</h1>
-    <p class="gate-lead">${email ? `L'account <b>${esc(email)}</b> è attivo.` : 'Il tuo account è attivo.'} Lo scaffale è pronto per i tuoi manga.</p>
+    <p class="gate-lead">${email ? `L'account <b>${esc(email)}</b> è attivo.` : 'Account è attivo.'}</p>
     <div class="cd-shelf" aria-hidden="true">${Array.from({ length: SECS }, (_, i) => `<span class="cd-spine" style="--i:${i}"><i class="mono">${i + 1}</i></span>`).join('')}</div>
     <p class="hint mono cd-text" id="cd-text" role="status">${left(SECS)}</p>
     <div class="row"><button class="btn ghost" type="button" id="arr-go">Entra subito</button></div>`);
@@ -393,7 +392,7 @@ export function renderArrival(a) {
     if (gone) return;
     gone = true; clearInterval(t);
     if (signedIn()) autoLogin();
-    else { loginNotice = "Email confermata. Accedi con la tua password."; go('#/accesso'); }
+    else { loginNotice = "Email confermata"; go('#/accesso'); }
   };
   const t = setInterval(() => {
     const el = $('#cd-text');

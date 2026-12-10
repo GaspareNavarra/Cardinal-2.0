@@ -103,7 +103,7 @@ export function drawDetail() {
             ${lib
               ? `<span class="btn" aria-disabled="true">${ICON.check}In libreria</span><button class="btn danger" type="button" id="remove">Rimuovi dalla libreria</button>`
               : `<button class="btn primary" type="button" id="add">${ICON.plus}Aggiungi alla libreria</button>`}
-            <button class="btn" type="button" id="to-list">${ICON.list}${listsWith(id).length ? 'Nelle tue liste' : 'Aggiungi a una lista'}</button>
+            <button class="btn" type="button" id="to-list">${ICON.list}${listsWith(id).length ? 'Nelle liste' : 'Aggiungi a una lista'}</button>
             ${NSFW && lib && !cur.ani18 ? `<button class="btn ghost" type="button" id="move18">${lib.adult ? 'Sposta nella libreria normale' : 'Sposta nella libreria +18'}</button>` : ''}
           </div>
           <section class="plot">
@@ -255,8 +255,8 @@ export function drawVolumes(focusN, popN) {
   let note = '';
   if (!total && !detail.loading) {
     note = cur.status === 'RELEASING' || cur.status === 'HIATUS'
-      ? 'AniList non indica quanti volumi sono usciti per le serie in corso. Scrivi tu il numero qui sotto, oppure segna direttamente i volumi che hai.'
-      : 'AniList non indica il numero di volumi di questa serie. Scrivi tu quanti sono, oppure segna direttamente i volumi che hai.';
+      ? 'AniList non indica quanti volumi sono usciti per le serie in corso. Scrivi i numeri qui sotto, oppure segna direttamente i volumi che hai.'
+      : 'AniList non indica il numero di volumi di questa serie. Scrivi quanti sono, oppure segna direttamente i volumi che hai.';
   }
 
   let tiles = '';

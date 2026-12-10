@@ -57,13 +57,13 @@ export const listEditing = () => !!document.activeElement?.matches?.('main#view 
 /* testo da copiare o mandare (WhatsApp, note…) */
 const listText = (title, rows) => [title, '', ...rows.map(r => `• ${r.t}: ${r.v}`)].join('\n');
 async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); toast('Lista copiata: incollala dove vuoi'); return; } catch {}
+  try { await navigator.clipboard.writeText(text); toast('Copiata'); return; } catch {}
   const ta = Object.assign(document.createElement('textarea'), { value: text });
   ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;opacity:0';
   document.body.append(ta); ta.select();
   let ok = false; try { ok = document.execCommand('copy'); } catch {}
   ta.remove();
-  toast(ok ? 'Lista copiata: incollala dove vuoi' : 'Il browser non mi lascia copiare il testo.');
+  toast(ok ? 'Copiata' : 'Il browser non mi lascia copiare il testo.');
 }
 // Copia = la lista come testo; Invia = il link pubblico (send riceve il pulsante toccato)
 const textTools = () => `<button class="btn" type="button" id="lst-copy">${ICON.copy}Copia</button><button class="btn" type="button" id="lst-send">${ICON.share}Invia</button>`;
@@ -87,11 +87,11 @@ function renderListsHome() {
     <section class="lists">
       <div class="lst-intro">
         <h1 class="h-title">Liste</h1>
-        <p class="sub">Quello che ti manca e le liste che crei tu, da tenere a portata di mano o da mandare a qualcuno.</p>
+        <p class="sub">I volumi mancanti e le liste con un nome, da tenere a portata di mano o da mandare a qualcuno.</p>
       </div>
       <a class="lst-card glass lst-auto" href="#/liste/mancanti">
         <span class="lst-ico" aria-hidden="true">${ghostIcon()}</span>
-        <span class="lst-main"><b>Volumi mancanti</b><small>${md.vols ? `${md.vols} ${volWord(md.vols)} in ${md.rows.length} serie` : none ? 'La libreria è vuota' : 'Non ti manca niente'}</small></span>
+        <span class="lst-main"><b>Volumi mancanti</b><small>${md.vols ? `${md.vols} ${volWord(md.vols)} in ${md.rows.length} serie` : none ? 'La libreria è vuota' : 'Le serie sono tutte complete'}</small></span>
         <span class="lst-go" aria-hidden="true">${ICON.chev}</span>
       </a>
       ${none ? '' : `<button class="lst-card glass lst-share" type="button" id="lst-lib">
@@ -156,7 +156,7 @@ function renderMissing() {
       <div class="lst-top">
         <div>
           <h1 class="h-title">${title}</h1>
-          <p class="sub">${md.vols ? `${md.vols} ${volWord(md.vols)} in ${md.rows.length} serie. Si aggiorna da sola quando segni i volumi che hai.` : 'Non ti manca nessun volume delle serie di cui si conosce il totale.'}</p>
+          <p class="sub">${md.vols ? `${md.vols} ${volWord(md.vols)} in ${md.rows.length} serie. Si aggiorna da sola quando segni i volumi che hai.` : 'Hai tutti i volumi delle serie di cui si conosce il totale.'}</p>
         </div>
         ${md.vols ? `<div class="row lst-actions">${textTools()}</div>` : ''}
       </div>
@@ -169,7 +169,7 @@ function renderMissing() {
 function renderListPage(id) {
   const l = DB.lists[id];
   if (!l) {
-    view.innerHTML = `${listBack()}<div class="empty glass"><h2>Lista non trovata</h2><p>Forse l'hai eliminata, anche da un altro dispositivo.</p><a class="btn primary" href="#/liste">Torna alle liste</a></div>`;
+    view.innerHTML = `${listBack()}<div class="empty glass"><h2>Lista non trovata</h2><p>Forse è stata eliminata, anche da un altro dispositivo.</p><a class="btn primary" href="#/liste">Torna alle liste</a></div>`;
     return;
   }
   const shownItems = itemsNow(l), items = shownItems.map(itemSeries);
@@ -298,7 +298,7 @@ export function openListDialog(s, from) {
     if (old) l.items[l.items.indexOf(old)] = item; else l.items.push(item);
     touchList(l.id); save();
     dlg.close();
-    const btn = $('#to-list', view); if (btn) btn.innerHTML = `${ICON.list}Nelle tue liste`;
+    const btn = $('#to-list', view); if (btn) btn.innerHTML = `${ICON.list}Nelle liste`;
     toast(`${old ? 'Aggiornata in' : 'Aggiunta a'} «${l.name}»`, { label: 'Apri', run: () => go(`#/liste/${l.id}`) });
   };
   $$('.dl-pick', dlg).forEach(b => b.addEventListener('click', () => put(b.dataset.list)));
@@ -324,8 +324,8 @@ export function openListDialog(s, from) {
    Revocare cancella la riga sul server; eliminando una lista il suo link smette subito di funzionare. */
 const shareOf = (kind, listId) => DB.shares?.[kind === 'list' ? `list:${listId}` : kind] || null;
 const shareURL = token => `${location.origin}${location.pathname}#/s/${token}`;
-const SHARE_WHAT = { missing: 'i volumi che ti mancano', library: 'tutta la tua libreria, volume per volume', list: 'questa lista' };
-const libShareText = () => (shareOf('library') ? 'Link attivo: chi lo apre vede i tuoi scaffali' : 'Un link per far vedere i tuoi scaffali a chi vuoi');
+const SHARE_WHAT = { missing: 'i volumi che ti mancano', library: 'tutta la libreria, volume per volume', list: 'questa lista' };
+const libShareText = () => (shareOf('library') ? 'Link attivo: chi lo apre vede i tuoi scaffali' : 'Un link per mostrare gli scaffali a chi vuoi');
 
 // la copia che vede chi apre il link (null = non c'è più niente da mostrare)
 export function shareData(kind, listId) {
