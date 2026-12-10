@@ -19,6 +19,8 @@ const SORTS = {
 };
 const sortKey = () => (SORTS[DB.settings.libSort] ? DB.settings.libSort : 'recent');
 const dirLabel = () => SORTS[sortKey()][DB.settings.libFlip ? 'bottom' : 'top'];
+// ordine diverso da quello di partenza: il pulsante dei filtri (telefono) mostra un pallino
+const sortCustom = () => sortKey() !== 'recent' || !!DB.settings.libFlip;
 let shelvesEntered = false;
 export function setShelvesEntered(v) { shelvesEntered = v; }
 
@@ -172,15 +174,16 @@ export function renderLibrary() {
             ${Object.entries(SORTS).map(([k, o]) => `<option value="${k}">${o.name}</option>`).join('')}
           </select>
           <button class="btn sort-dir" type="button" id="lib-dir" aria-pressed="${!!DB.settings.libFlip}" aria-label="${dirLabel()}" title="${dirLabel()}">${ICON.dir}</button>
+          <button class="btn lib-opts" type="button" id="lib-opts" aria-haspopup="dialog" aria-label="Ordina la libreria" title="Ordina la libreria">${ICON.filters}<i class="lib-dot"${sortCustom() ? '' : ' hidden'}></i></button>
         </div>
       </div>
       <div class="shelves" id="shelves"></div>
     </section>`;
   $('#lib-sort').value = sortKey();
-  const dirBtn = () => { const b = $('#lib-dir'); b.setAttribute('aria-pressed', String(!!DB.settings.libFlip)); b.setAttribute('aria-label', dirLabel()); b.title = dirLabel(); };
   $('#lib-filter').addEventListener('input', e => { libUI.filter = e.target.value; drawShelves(); });
-  $('#lib-sort').addEventListener('change', e => { DB.settings.libSort = e.target.value; settingsTouched(); save(); dirBtn(); drawShelves(); });
-  $('#lib-dir').addEventListener('click', () => { DB.settings.libFlip = !DB.settings.libFlip; settingsTouched(); save(); dirBtn(); drawShelves(); toast(dirLabel()); });
+  $('#lib-sort').addEventListener('change', e => setSort(e.target.value));
+  $('#lib-dir').addEventListener('click', () => { setSort(sortKey(), !DB.settings.libFlip); toast(dirLabel()); });
+  $('#lib-opts').addEventListener('click', openSortPanel);
   $$('[data-look]').forEach(b => b.addEventListener('click', () => {
     const on = b.dataset.look === 'art';
     DB.settings.faceOut = on; DB.settings.spineArt = on; settingsTouched(); save();
@@ -189,6 +192,46 @@ export function renderLibrary() {
   }));
   bindMerge();
   drawShelves();
+}
+
+// Cambia ordine e verso, aggiorna i comandi (barra su computer, pallino su telefono) e ridisegna gli scaffali.
+function setSort(key, flip = !!DB.settings.libFlip) {
+  DB.settings.libSort = key; DB.settings.libFlip = flip; settingsTouched(); save();
+  const sel = $('#lib-sort'); if (sel) sel.value = key;
+  const b = $('#lib-dir');
+  if (b) { b.setAttribute('aria-pressed', String(flip)); b.setAttribute('aria-label', dirLabel()); b.title = dirLabel(); }
+  const dot = $('#lib-opts .lib-dot'); if (dot) dot.hidden = !sortCustom();
+  drawShelves();
+}
+
+// Telefono: al posto di menu e freccia c'è un'icona che apre questo pannello. Le scelte valgono subito.
+function openSortPanel() {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lst-dlg sort-dlg';
+  dlg.setAttribute('aria-labelledby', 'so-h');
+  const draw = () => {
+    const k = sortKey(), o = SORTS[k];
+    dlg.innerHTML = `
+    <form class="dl-in glass" method="dialog">
+      <div class="dl-head"><h2 id="so-h">Ordina la libreria</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
+      <div class="so-list" role="group" aria-label="Ordine">
+        ${Object.entries(SORTS).map(([key, s]) => `<button type="button" class="so-pick" data-sort="${key}" aria-pressed="${key === k}">${s.name}${key === k ? ICON.check : ''}</button>`).join('')}
+      </div>
+      <p class="dl-lab">Verso</p>
+      <div class="seg so-dir" role="group" aria-label="Verso">
+        <button type="button" data-flip="0" aria-pressed="${!DB.settings.libFlip}">${o.top}</button>
+        <button type="button" data-flip="1" aria-pressed="${!!DB.settings.libFlip}">${o.bottom}</button>
+      </div>
+      <div class="row sh-acts"><button class="btn primary" value="x">Fatto</button></div>
+    </form>`;
+    $$('[data-sort]', dlg).forEach(b => b.addEventListener('click', () => { setSort(b.dataset.sort); draw(); $(`[data-sort="${b.dataset.sort}"]`, dlg).focus(); }));
+    $$('[data-flip]', dlg).forEach(b => b.addEventListener('click', () => { setSort(sortKey(), b.dataset.flip === '1'); draw(); $(`[data-flip="${b.dataset.flip}"]`, dlg).focus(); }));
+  };
+  draw();
+  document.body.append(dlg);
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
 }
 
 export function drawShelves() {

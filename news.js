@@ -4,6 +4,12 @@
 // Testi brevi, rivolti a chi usa l'app: cosa può fare ora, non come è fatto.
 export const NEWS = [
   {
+    v: '1.5', date: '2026-12-10',
+    items: [
+      ['Libreria più comoda su telefono', "L'ordine della libreria si sceglie da un'icona accanto al filtro: più spazio per gli scaffali."],
+    ],
+  },
+  {
     v: '1.4', date: '2026-12-10',
     items: [
       ['Novità e aggiornamenti', "Quando esce una versione nuova Cardinal lo segnala e si aggiorna con un tocco, senza reinstallare l'app. Subito dopo mostra cosa è cambiato."],

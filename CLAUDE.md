@@ -96,7 +96,7 @@ ES module caricati dal browser così come sono, senza build. `core` costanti e u
 - Evitare: etichette tutte maiuscole (tranne il logo), eyebrow, meta-stringhe con "·", frecce "→" nei pulsanti.
 
 ## Ordine della libreria
-- Menu ordine (`SORTS`: recenti, alfabetico, più completi, più mancanti) + pulsante del verso (`#lib-dir`, freccia che si capovolge): `DB.settings.libSort` e `libFlip` si ricordano e si salvano online.
+- Menu ordine (`SORTS`: recenti, alfabetico, più completi, più mancanti) + pulsante del verso (`#lib-dir`, freccia che si capovolge): `DB.settings.libSort` e `libFlip` si ricordano e si salvano online. Su telefono (≤560 px) menu e freccia sono nascosti: al loro posto l'icona `#lib-opts` (pallino se l'ordine non è quello di partenza) apre il pannello `openSortPanel()` (richiesta dell'utente: la barra occupava troppo spazio); le scelte passano da `setSort()`.
 - Il campo "Filtra per titolo" **non si ricorda mai** (richiesta dell'utente): si svuota uscendo dalla libreria (`route()`), al cambio account e alla ricarica.
 
 ## Profilo, volumi letti, medaglie e obiettivi
