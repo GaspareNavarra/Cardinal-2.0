@@ -674,7 +674,8 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
     /* strato suo: il menu sta dentro la testata e Safari su iPhone lo disegnava con lei, perdendo icone e scritte */
     will-change: transform;
   }
-  .nav::before { background: var(--panel-strong); }
+  /* trasparente, senza vetro: scelta dell'utente (com'era per un attimo durante il cambio pagina, gli piaceva di più) */
+  .nav::before { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .nav a { flex-direction: column; gap: 2px; padding: 8px 18px; font-size: 11px; }
   .top-right { grid-column: 2; }
   .d-hero { grid-template-columns: 1fr; }

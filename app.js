@@ -575,14 +575,25 @@ function pageChange(run) {
     run();
     if (bookId) { const el = bookIn(view, bookId); if (el && onScreen(el)) nameBook(el); }
   });
+  curVT = vt;
   const mine = pageAnim = vt.finished.catch(() => {}).finally(() => {
     if (pageAnim !== mine) return; // è già partito un altro cambio pagina
-    clearBook(); pageAnim = null;
+    clearBook(); pageAnim = null; curVT = null;
     document.documentElement.classList.remove('vt-on');
   });
 }
 const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
-let pageAnim = null;
+let pageAnim = null, curVT = null;
+// Durante il cambio pagina il browser mostra delle "foto" delle pagine e i tocchi non arrivano ai pulsanti veri:
+// sul telefono il menu sembrava bloccato per un attimo. Un tocco su menu o testata in quel momento chiude
+// l'animazione e preme la voce sotto il dito (cercata dalle posizioni, che sono già quelle della pagina nuova).
+document.addEventListener('click', e => {
+  if (!curVT || e.target !== document.documentElement) return;
+  const hit = [...document.querySelectorAll('.nav a, .top a, .top button')].find(el => { const r = el.getBoundingClientRect(); return r.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+  if (!hit) return;
+  curVT.skipTransition();
+  hit.click();
+}, true);
 // lavori che ridisegnano la pagina (dati arrivati dalla rete…) aspettano la fine del cambio pagina
 const afterPageChange = () => pageAnim || Promise.resolve();
 const go = h => (location.hash === h ? route() : (location.hash = h));
