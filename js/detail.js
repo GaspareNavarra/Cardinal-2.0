@@ -290,6 +290,7 @@ export function drawVolumes(focusN, popN) {
     ${medalLine(cur)}
     ${note ? `<p class="vol-note">${note}</p>` : ''}
     <div class="vol-grid ${reading ? 'mode-read' : ''}" role="group" aria-label="${reading ? 'Tocca i volumi che hai letto' : 'Tocca i volumi che hai'}">${tiles}</div>
+    ${slots > 1 ? `<p class="hint vol-drag">Tieni premuto un volume e scorri per ${reading ? 'segnarne tanti come letti' : 'segnarne tanti'} in un colpo.</p>` : ''}
     <div class="vol-tools">
       <form id="range-form">
         <label for="range">${reading ? 'Segna più volumi letti insieme' : 'Segna più volumi insieme'}</label>
@@ -336,6 +337,54 @@ export function drawVolumes(focusN, popN) {
     const has = set.has(n);
     commit(has ? [...set].filter(x => x !== n) : [...set, n], null, n, has ? null : n);
   }));
+  /* Segnare tanti volumi trascinando (richiesta dell'utente): col mouse basta trascinare da un volume all'altro,
+     col dito si tiene premuto un attimo e poi si scorre (così lo scorrimento della pagina resta libero).
+     Si segna tutto l'intervallo dal primo volume a quello sotto il dito; il primo decide se si segna o si toglie. */
+  const grid = panel.querySelector('.vol-grid');
+  let drag = null, skipClick = false;
+  const tileAt = (x, y) => document.elementFromPoint(x, y)?.closest?.('.vol-grid .vt[data-n]');
+  const paint = to => {
+    drag.cur = to;
+    const a = Math.min(drag.start, to), b = Math.max(drag.start, to);
+    $$('.vt[data-n]', grid).forEach(t => { const n = +t.dataset.n; t.classList.toggle('paint', n >= a && n <= b); });
+    grid.classList.add('painting'); grid.classList.toggle('paint-del', !drag.val);
+  };
+  const endDrag = ok => {
+    if (!drag) return;
+    clearTimeout(drag.hold);
+    const d = drag; drag = null;
+    if (!d.on) return;
+    skipClick = true; setTimeout(() => { skipClick = false; }, 400);
+    grid.classList.remove('painting', 'paint-del');
+    if (!ok) { $$('.vt.paint', grid).forEach(t => t.classList.remove('paint')); return; }
+    const a = Math.min(d.start, d.cur), b = Math.max(d.start, d.cur), k = b - a + 1;
+    const span = Array.from({ length: k }, (_, i) => a + i);
+    const list = d.val ? [...set, ...span] : [...set].filter(x => x < a || x > b);
+    commit(list, k > 1 ? `${k} ${volWord(k)} ${d.val ? word[1] : (reading ? 'non più letti' : 'tolti')}` : null, d.val ? d.cur : null, d.val && k === 1 ? d.cur : null);
+  };
+  grid.addEventListener('pointerdown', e => {
+    const t = e.target.closest('.vt[data-n]'); if (!t || e.button > 0) return;
+    const n = +t.dataset.n;
+    drag = { start: n, cur: n, val: !set.has(n), on: false, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', id: e.pointerId };
+    if (drag.touch) drag.hold = setTimeout(() => { if (!drag) return; drag.on = true; navigator.vibrate?.(12); paint(n); }, 300);
+  });
+  grid.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.on) {
+      if (drag.touch) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10) { clearTimeout(drag.hold); drag = null; } return; }
+      const t = tileAt(e.clientX, e.clientY);
+      if (!t || +t.dataset.n === drag.start) return;
+      drag.on = true; grid.setPointerCapture?.(e.pointerId); paint(drag.start);
+    }
+    const t = tileAt(e.clientX, e.clientY);
+    if (t && +t.dataset.n !== drag.cur) { paint(+t.dataset.n); navigator.vibrate?.(4); }
+  });
+  grid.addEventListener('touchmove', e => { if (drag?.on) e.preventDefault(); }, { passive: false });
+  grid.addEventListener('pointerup', () => endDrag(true));
+  grid.addEventListener('pointercancel', () => endDrag(false));
+  grid.addEventListener('lostpointercapture', () => endDrag(true));
+  grid.addEventListener('contextmenu', e => { if (drag || skipClick) e.preventDefault(); });
+  grid.addEventListener('click', e => { if (skipClick) { e.preventDefault(); e.stopPropagation(); skipClick = false; } }, true);
   $('#vol-more')?.addEventListener('click', () => {
     const added = ensureInLib(cur);
     DB.series[id].totalOverride = slots + 1;

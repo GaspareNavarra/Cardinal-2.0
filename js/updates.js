@@ -40,7 +40,6 @@ export function showNews() {
   document.body.append(dlg);
   $('a', dlg).addEventListener('click', () => dlg.close());
   scrollHint($('.nw-scroll', dlg));
-  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => { markNewsSeen(); dlg.remove(); });
   softDialog(dlg).showModal();
 }

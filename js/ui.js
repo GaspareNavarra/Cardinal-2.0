@@ -23,9 +23,18 @@ export function toast(msg, action) {
 export function updateTopStat() {
   const list = libList();
   const vols = list.reduce((n, s) => n + (s.owned?.length || 0), 0);
-  $('#top-stat').innerHTML = list.length
+  const el = $('#top-stat');
+  const old = [...el.querySelectorAll('b')].map(b => Number(b.textContent));
+  el.innerHTML = list.length
     ? `<b>${list.length}</b> serie<br><b>${vols}</b> ${volWord(vols)}`
     : 'archivio vuoto';
+  // il numero che cambia scorre: sale se cresce, scende se cala (non alla prima apertura né cambiando modalità)
+  if (!MOTION || old.length !== 2 || document.hidden) return;
+  [...el.querySelectorAll('b')].forEach((b, i) => {
+    const now = Number(b.textContent); if (now === old[i]) return;
+    const up = now > old[i];
+    b.animate([{ transform: `translateY(${up ? 70 : -70}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  });
 }
 
 export function applySettings() {
@@ -74,6 +83,11 @@ export function softDialog(dlg) {
     setTimeout(() => { real(v); dlg.classList.remove('closing'); closing = false; }, 280);
   };
   dlg.addEventListener('cancel', e => { e.preventDefault(); dlg.close(); });
+  // tocco fuori dal pannello (sullo sfondo): si chiude. Solo se anche la pressione è partita fuori,
+  // così trascinare dentro il pannello e lasciare fuori (un ritaglio, una selezione) non lo chiude
+  let downOut = false;
+  dlg.addEventListener('pointerdown', e => { downOut = e.target === dlg; });
+  dlg.addEventListener('click', e => { if (downOut && e.target === dlg) dlg.close(); downOut = false; });
   dlg.addEventListener('submit', e => { if (e.target.method === 'dialog') { e.preventDefault(); dlg.close(e.submitter?.value ?? ''); } });
   return dlg;
 }
@@ -87,6 +101,7 @@ export const ICON = {
   list: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h7M4 6h.5M4 12h.5M4 18h.5"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>',
   share: '<svg viewBox="0 0 24 24"><path d="M12 15V3.5M8 7.5l4-4 4 4"/><path d="M8 11H6.5A1.5 1.5 0 0 0 5 12.5v7A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>',
+  grip: '<svg viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.5-2.2h5.4L16.2 7h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="12.8" r="3.4"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2L17.5 7M10.3 10.5v5.5M13.7 10.5v5.5"/></svg>',
   picture: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17.5 5-5 4 4 2.5-2.5 4.5 4.5"/></svg>',

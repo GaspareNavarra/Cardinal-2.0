@@ -17,7 +17,7 @@ const SEED = {
 
 const stats = p => p.evaluate(() => ({
   hero: document.querySelector('.st-hero b')?.textContent,
-  dl: [...document.querySelectorAll('.st-dl dd')].map(e => e.textContent.trim()),
+  dl: [...document.querySelectorAll('.st-dl b')].map(e => e.textContent.trim()),
   near: [...document.querySelectorAll('.st-near li')].map(e => e.textContent.replace(/\s+/g, ' ').trim()),
   bars: [...document.querySelectorAll('.st-bars')].map(b => b.innerText.replace(/\n/g, ' ')),
   cols: document.querySelectorAll('.st-cols li').length,
@@ -88,6 +88,44 @@ export default {
     t.check('12 mesi nel grafico', s.cols === 12, s.cols);
     t.check('mai le serie +18', !s.adult);
     t.check('niente fuori schermo', !s.over);
+  },
+  'statistiche interattive: ogni dato apre le sue serie': async t => {
+    const { p, go } = await t.open({ seed: SEED });
+    await go('#/profilo'); await t.wait(1800);
+    await tap(p, '[data-k="near"]'); await p.waitForSelector('dialog.st-dlg[open]'); await t.wait(400);
+    const near = await p.$$eval('.st-dlg li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+    t.check('A un passo: le 3 serie con quello che manca', near.length === 3 && near.some(x => x.includes('Frieren') && x.includes('8')), near);
+    await p.keyboard.press('Escape'); await t.wait(450);
+    await tap(p, '[data-k="toread"]'); await p.waitForSelector('dialog.st-dlg[open]'); await t.wait(400);
+    const first = await p.$eval('.st-dlg li', x => x.textContent.replace(/\s+/g, ' ').trim());
+    t.check('Da leggere: prima la serie con più volumi', first.includes('Monster') === false && first.includes('volumi'), first);
+    t.check('mai le serie +18', !(await p.$eval('.st-dlg', d => d.textContent.includes('Adulto X'))));
+    await p.$eval('.st-dlg li a', a => a.click()); await t.wait(1200);
+    t.check('toccando una serie si apre la scheda e il pannello si chiude', /^#\/manga\/\d+$/.test(await p.evaluate(() => location.hash)) && !(await p.$('dialog.st-dlg')));
+    await go('#/profilo'); await t.wait(1600);
+    await p.$eval('.st-line', e => e.focus()); await p.keyboard.press('Home');
+    const v = await p.$eval('.st-line', e => ({ txt: e.getAttribute('aria-valuetext'), on: e.classList.contains('scrub') }));
+    t.check('crescita: si scorre anche con la tastiera', v.on && /\d+ serie$/.test(v.txt) && v.txt.includes(new Date(Date.now() - 330 * 86400000).getFullYear()), v);
+    t.check('mesi vuoti non toccabili', await p.$$eval('.st-colb', b => b.some(x => x.disabled) && b.some(x => !x.disabled)));
+  },
+  'obiettivi: percorsi a livelli, segreti, interattivi': async t => {
+    const { p, go, db } = await t.open({ seed: SEED });
+    await go('#/profilo'); await t.wait(2000);
+    const got = (await db()).settings.achievements || {};
+    t.check('gli id di prima restano (vol1, comp1, read1)', !!(got.vol1 && got.comp1 && got.read1), Object.keys(got));
+    t.check('molti obiettivi, pochi già presi', await p.$eval('#achv-h + .sub', e => { const m = e.textContent.match(/(\d+) di (\d+)/); return +m[2] >= 80 && +m[1] < +m[2] / 3; }));
+    t.check('livello del lettore', await p.$eval('.achv-level', e => /Livello \d+ di 30/.test(e.textContent)));
+    const sec = await p.$$eval('.achv-cat[data-cat="secret"] .achv', b => b.map(x => x.textContent));
+    t.check('segreti nascosti finché non li sblocchi', sec.length === 3 && sec.every(x => x.includes('Obiettivo segreto') && !x.includes('La risposta')), sec);
+    await tap(p, '.achv[data-track="gold"]'); await p.waitForSelector('dialog.achv-dlg[open]'); await t.wait(400);
+    const d = await p.$eval('.achv-dlg', e => ({ rows: e.querySelectorAll('.achv-row').length, on: e.querySelectorAll('.achv-row.on').length, txt: e.textContent }));
+    t.check('pannello: tutti i livelli, quelli presi segnati', d.rows === 6 && d.on === 1, d.rows + ' ' + d.on);
+    t.check('pannello: le serie più vicine all\'oro', d.txt.includes('Frieren') && d.txt.includes('Monster'));
+    t.check('mai le serie +18', !d.txt.includes('Adulto X'));
+    await p.keyboard.press('Escape'); await t.wait(450);
+    await p.$eval('.achv-filter [data-f="done"]', b => b.click()); await t.wait(100);
+    const vis = await p.$$eval('.achv-li', l => l.filter(x => !x.hidden).map(x => x.dataset.state));
+    t.check('filtro Sbloccati: solo percorsi con almeno un livello', vis.length > 0 && vis.every(s => s !== 'none'), vis);
   },
   'nome lungo su computer: va a capo solo tra le parole': async t => {
     const { p, go } = await t.open({ seed: SEED, width: 1440, height: 900, settings: { profile: { name: 'Gaspare Navarra Bartolomeo', bio: '' } } });

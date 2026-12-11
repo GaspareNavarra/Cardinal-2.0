@@ -177,6 +177,73 @@ export function arrowScroller(row) {
   new ResizeObserver(upd).observe(row);
 }
 
+/* ---------------- Sorprendimi ----------------
+   Richiesta dell'utente: una serie a caso dai generi che hai di più, con un'animazione da slot machine sulle
+   copertine. Il genere si pesca pesando i volumi che hai; le serie arrivano dalle più popolari del genere
+   (una pagina a caso tra le prime tre, dalla cache di AniList), senza quelle già in libreria. */
+const Q_GENRE_P = `query ($g: String, $p: Int) { Page(page: $p, perPage: 30) { media(type: MANGA, genre: $g, sort: POPULARITY_DESC, isAdult: false, countryOfOrigin: JP) { ${FIELDS} } } }`;
+let surprise = null, spinning = false;
+function favGenres() {
+  const m = new Map();
+  for (const s of libList()) for (const g of s.genres || []) m.set(g, (m.get(g) || 0) + (s.owned?.length || 1));
+  const top = [...m].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  return top.length ? top : genresNow().slice(0, 4).map(([g]) => [g, 1]);
+}
+const pickWeighted = list => { let r = Math.random() * list.reduce((a, x) => a + x[1], 0); for (const x of list) if ((r -= x[1]) <= 0) return x[0]; return list[0][0]; };
+function surpriseHTML() {
+  const s = surprise?.s;
+  return `
+    <div class="sz-reel" aria-hidden="true"><div class="sz-track">${s ? `<span class="sz-cv">${s.thumb ? `<img src="${esc(s.thumb)}" alt="">` : ''}</span>` : '<span class="sz-cv sz-q">?</span>'}</div></div>
+    <div class="sz-t" aria-live="polite">
+      ${s ? `<small>Perché ami il genere ${esc(genreName(surprise.g))}</small>
+        <b>${esc(titleOf(s))}</b>
+        <span class="sz-m">${esc([s.year, s.apiVolumes ? `${s.apiVolumes} ${volWord(s.apiVolumes)}` : STATUS[s.status]].filter(Boolean).join(', '))}</span>
+        <div class="row"><a class="btn primary" href="#/manga/${s.id}">Apri</a>${DB.series[s.id] ? '<span class="sz-m">Ora è in libreria</span>' : `<button class="btn" type="button" id="sz-add">${ICON.plus}Aggiungi</button>`}<button class="btn ghost" type="button" id="sz-go">Un'altra</button></div>`
+      : `<b>Non sai cosa leggere?</b><span class="sz-m">Una serie a caso dai generi che hai di più.</span><div class="row"><button class="btn primary" type="button" id="sz-go">Sorprendimi</button></div>`}
+    </div>`;
+}
+function bindSurprise(sec) {
+  $('#sz-go', sec)?.addEventListener('click', () => spinSurprise(sec));
+  $('#sz-add', sec)?.addEventListener('click', () => {
+    const s = surprise.s; ensureInLib(s); save(); updateTopStat();
+    sec.innerHTML = surpriseHTML(); bindSurprise(sec);
+    toast(`${titleOf(s)} aggiunto alla libreria`, { label: 'Segna i volumi', run: () => (location.hash = `#/manga/${s.id}`) });
+  });
+}
+async function spinSurprise(sec) {
+  if (spinning) return;
+  spinning = true;
+  const btn = $('#sz-go', sec); if (btn) btn.disabled = true;
+  const reel = $('.sz-track', sec);
+  // mentre arriva la risposta le copertine già note girano
+  reel.classList.add('spin');
+  let pool = [], g = null;
+  try {
+    for (let tries = 0; tries < 4 && !pool.length; tries++) {
+      g = pickWeighted(favGenres());
+      const p = 1 + ((Math.random() * 3) | 0);
+      const { data } = await aniQuery('search', aniKey18(`§genre:${g}:p${p}`), aniAdult(Q_GENRE_P, true), { g, p });
+      pool = data.Page.media.map(fromMedia).filter(s => !DB.series[s.id] && s.thumb);
+    }
+  } catch { pool = []; }
+  if (!pool.length || !sec.isConnected) {
+    spinning = false; reel.classList.remove('spin'); if (btn) btn.disabled = false;
+    if (sec.isConnected) toast('Non riesco a pescare una serie adesso. Riprova più tardi.');
+    return;
+  }
+  const pick = pool[(Math.random() * pool.length) | 0];
+  const faces = [...pool.filter(s => s !== pick).sort(() => Math.random() - .5).slice(0, 13), pick];
+  reel.classList.remove('spin');
+  reel.innerHTML = faces.map(s => `<span class="sz-cv"><img src="${esc(s.thumb)}" alt="" decoding="async"></span>`).join('');
+  surprise = { s: pick, g };
+  const land = () => { spinning = false; if (!sec.isConnected) return; sec.innerHTML = surpriseHTML(); bindSurprise(sec); };
+  if (!MOTION) { land(); return; }
+  const h = reel.firstElementChild.getBoundingClientRect().height;
+  const a = reel.animate([{ transform: 'translateY(0)' }, { transform: `translateY(${-(faces.length - 1) * h}px)` }],
+    { duration: 1900, easing: 'cubic-bezier(.12, .7, .2, 1)', fill: 'forwards' });
+  a.finished.then(() => { navigator.vibrate?.(20); land(); }, land);
+}
+
 function drawDiscover(on) {
   const box = $('#discover'); if (!box) return;
   box.hidden = !on;
@@ -191,6 +258,7 @@ function drawDiscover(on) {
         : `<div class="strip" id="${id}" ${list ? '' : 'aria-busy="true"'}>${list ? list.map(cardHTML).join('') : skeletonCards(6)}</div>`}
     </section>`;
   box.innerHTML = `
+    <section class="dsc-sec sz-sec glass" id="dsc-surprise" aria-label="Sorprendimi">${surpriseHTML()}</section>
     ${recent.length ? `<section class="dsc-sec" aria-labelledby="dsc-recent-h">
       <div class="dsc-head"><h2 class="h-sec" id="dsc-recent-h">Cercati di recente</h2><button class="btn ghost dsc-clear" type="button" id="dsc-clear">Cancella</button></div>
       <div class="chips">${recent.map(q => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
@@ -207,6 +275,7 @@ function drawDiscover(on) {
   }));
   $('#dsc-clear', box)?.addEventListener('click', () => { try { localStorage.removeItem(recentKey()); } catch {} drawDiscover(true); $('#q')?.focus(); });
   $$('[data-genre]', box).forEach(b => b.addEventListener('click', () => openGenre(b.dataset.genre)));
+  bindSurprise($('#dsc-surprise', box));
   if (discoverData.trend) bindQuickAdd($('#dsc-trend', box), discoverData.trend, () => drawDiscover(true));
   if (recs?.length) bindQuickAdd($('#dsc-recs', box), recs, () => drawDiscover(true));
   $$('.strip', box).forEach(arrowScroller);

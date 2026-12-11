@@ -12,6 +12,8 @@ import './js/scanner.js';
 import './js/detail.js';
 import './js/settings.js';
 import './js/profile.js';
+import './js/fx.js';
+import './js/peek.js';
 import { ARRIVAL, DEFAULTS } from './js/core.js';
 import { DB, persist, setStarted, setSync, setSyncFailed, setSyncLoaded, signedIn, started, syncLoaded } from './js/state.js';
 import { bindNsfwGesture } from './js/nsfw.js';

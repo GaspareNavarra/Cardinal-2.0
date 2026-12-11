@@ -188,6 +188,7 @@ function renderListPage(id) {
   const tools = it => {
     const t = esc(titleOf(itemSeries(it)));
     return `<div class="lst-tools">
+      ${shownItems.length > 1 ? `<button class="btn ghost lst-grip" type="button" data-grip="${it.id}" aria-label="Sposta ${t}: trascina, o usa le frecce su e giù" title="Trascina per spostare">${ICON.grip}</button>` : ''}
       <button class="btn ghost" type="button" data-edit="${it.id}" aria-label="Cambia i volumi di ${t}" title="Cambia i volumi">${ICON.edit}</button>
       <button class="btn ghost" type="button" data-drop="${it.id}" aria-label="Togli ${t} dalla lista" title="Togli dalla lista">${ICON.close}</button>
     </div>
@@ -247,6 +248,7 @@ function renderListPage(id) {
     it.vols = set ? [...set].sort((a, b) => a - b) : null;
     touchList(id); save(); renderListPage(id);
   }));
+  bindReorder($('.lst-items', view), l, id);
   $$('[data-drop]', view).forEach(b => b.addEventListener('click', () => {
     const k = l.items.findIndex(i => i.id === Number(b.dataset.drop)); if (k < 0) return;
     const [gone] = l.items.splice(k, 1);
@@ -257,6 +259,64 @@ function renderListPage(id) {
       if (location.hash === `#/liste/${id}`) renderListPage(id);
     } });
   }));
+}
+
+/* Riordinare una lista trascinando la maniglia (richiesta dell'utente), o con le frecce su/giù sulla maniglia.
+   Le voci nascoste (+18 fuori dalla modalità +18) restano ai loro posti: si riordinano solo quelle che vedi. */
+function bindReorder(ul, l, id) {
+  if (!ul) return;
+  const rows = () => $$(':scope > .lst-item', ul);
+  const idOf = li => Number(li.querySelector('[data-grip]').dataset.grip);
+  const commitOrder = (ids, focusId) => {
+    const shown = new Set(ids), byId = new Map(l.items.map(i => [i.id, i]));
+    const rest = l.items.filter(i => !shown.has(i.id));
+    let k = 0, r = 0;
+    l.items = l.items.map(i => (shown.has(i.id) ? byId.get(ids[k++]) : rest[r++]));
+    touchList(id); save(); renderListPage(id);
+    if (focusId != null) $(`[data-grip="${focusId}"]`, view)?.focus();
+  };
+  ul.addEventListener('keydown', e => {
+    const g = e.target.closest('[data-grip]'); if (!g || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const ids = rows().map(idOf), from = ids.indexOf(Number(g.dataset.grip)), to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    if (to < 0 || to >= ids.length) return;
+    const [m] = ids.splice(from, 1); ids.splice(to, 0, m);
+    commitOrder(ids, m);
+  });
+  ul.addEventListener('pointerdown', e => {
+    const g = e.target.closest('[data-grip]'); if (!g || e.button > 0) return;
+    e.preventDefault();
+    const list = rows(), li = g.closest('.lst-item'), from = list.indexOf(li);
+    if (list.length < 2) return;
+    const rects = list.map(x => x.getBoundingClientRect());
+    const gap = list.length > 1 ? Math.max(0, rects[1].top - rects[0].bottom) : 0, step = rects[from].height + gap;
+    const y0 = e.clientY;
+    let to = from;
+    g.setPointerCapture(e.pointerId);
+    li.classList.add('dragging'); ul.classList.add('sorting');
+    navigator.vibrate?.(10);
+    const move = ev => {
+      const dy = Math.max(rects[0].top - rects[from].top, Math.min(rects.at(-1).bottom - rects[from].bottom, ev.clientY - y0));
+      li.style.transform = `translateY(${dy}px)`;
+      const c = rects[from].top + rects[from].height / 2 + dy;
+      const nTo = list.filter((x, i) => i !== from && rects[i].top + rects[i].height / 2 <= c).length;
+      if (nTo !== to) navigator.vibrate?.(4);
+      to = nTo;
+      list.forEach((x, i) => {
+        if (i === from) return;
+        const s = from < to && i > from && i <= to ? -step : from > to && i >= to && i < from ? step : 0;
+        x.style.transform = s ? `translateY(${s}px)` : '';
+      });
+    };
+    const up = () => {
+      g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+      ul.classList.remove('sorting'); li.classList.remove('dragging');
+      if (to === from) { list.forEach(x => (x.style.transform = '')); return; }
+      const ids = list.map(idOf); const [m] = ids.splice(from, 1); ids.splice(to, 0, m);
+      commitOrder(ids);
+    };
+    g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+  });
 }
 
 /* "Aggiungi a una lista" dalla scheda di una serie: tutta la serie o alcuni volumi (se la serie è in libreria

@@ -56,4 +56,24 @@ export default {
     await slot.click(); await t.wait(700);
     t.check('volume 4 posseduto', (await db()).series[1].owned.includes(4), (await db()).series[1].owned);
   },
+  'segnare tanti volumi trascinando, col mouse e col dito': async t => {
+    const { p, go, db } = await t.open({ seed: SEED, width: 1280, height: 900 });
+    await go('#/manga/1'); await t.wait(1800);
+    const at = n => p.$eval(`.vt[data-n="${n}"]`, e => { e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const a = await at(5), b = await at(8);
+    await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(b.x, b.y, { steps: 8 });
+    t.check('anteprima mentre trascini', await p.$$eval('.vt.paint', x => x.length) === 4);
+    await p.mouse.up(); await t.wait(700);
+    t.check('dal 5 all\'8 segnati in un colpo', (await db()).series[1].owned.join() === '1,2,3,5,6,7,8', (await db()).series[1].owned);
+    // di nuovo dal 6 al 7: erano segnati, quindi si tolgono
+    const c = await at(6), d = await at(7);
+    await p.mouse.move(c.x, c.y); await p.mouse.down(); await p.mouse.move(d.x, d.y, { steps: 6 }); await p.mouse.up(); await t.wait(700);
+    t.check('partendo da uno segnato si tolgono', (await db()).series[1].owned.join() === '1,2,3,5,8', (await db()).series[1].owned);
+    // col dito: tenere premuto, poi scorrere
+    const cdp = await p.target().createCDPSession();
+    const e9 = await at(9), e10 = await at(10);
+    const touch = (type, pt) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pt ? [{ x: pt.x, y: pt.y }] : [] });
+    await touch('touchStart', e9); await t.wait(450); await touch('touchMove', { x: (e9.x + e10.x) / 2, y: e9.y }); await touch('touchMove', e10); await t.wait(100); await touch('touchEnd'); await t.wait(700);
+    t.check('col dito: 9 e 10 segnati', (await db()).series[1].owned.join() === '1,2,3,5,8,9,10', (await db()).series[1].owned);
+  },
 };

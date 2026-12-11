@@ -207,7 +207,9 @@ function pageChange(run) {
       t.style.visibility = 'hidden';
       fly = Object.assign(document.createElement('img'), { src: img, alt: '', className: 'book-fly' });
       document.body.append(fly);
-      const at = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      // posizioni nella pagina, non sullo schermo: se scorri mentre vola, il libro va dove la copertina è davvero
+      const sx = scrollX, sy = scrollY;
+      const at = r => ({ left: r.left + sx + 'px', top: r.top + sy + 'px', width: r.width + 'px', height: r.height + 'px' });
       fly.anim = fly.animate([at(from), at(to)], { duration: PAGE_OUT_MS + PAGE_IN_MS - 80, easing: PAGE_EASE, fill: 'forwards' });
     }
   }

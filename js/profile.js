@@ -1,13 +1,15 @@
 // Cardinal: profilo, medaglie e obiettivi.
 import { $, $$, esc, MOTION } from './core.js';
 import { DB, Sync, UID, persist, save, settingsTouched } from './state.js';
-import { titleOf, totalOf, volWord } from './util.js';
-import { cleanList } from './nsfw.js';
+import { titleOf } from './util.js';
 import { ICON, softDialog, special, toast } from './ui.js';
 import { view } from './router.js';
-import { MEDAL, medalHTML, medalOf } from './library.js';
+import { MEDAL, medalHTML } from './library.js';
 import { drawAccountButton } from './account.js';
-import { GENRES } from './search.js';
+import { bindStats, statsHTML } from './stats.js';
+import { confetti } from './fx.js';
+import { ACHIEVEMENTS, achvHTML, bindAchv, checkAchievements, libStats, announce } from './achievements.js';
+export { ACHIEVEMENTS, announce, checkAchievements };
 
 /* ============================================================
    PROFILO E OBIETTIVI
@@ -22,208 +24,13 @@ export function profileOf() {
   return { name: p.name || g.name || email.split('@')[0] || 'Lettore', tag: DB.tag || '', bio: p.bio || '', avatar: p.avatar || g.avatar || null, custom: !!p.name, ownAvatar: !!p.avatar, banner: p.banner || 'vetro', bannerImg: p.bannerImg || null };
 }
 
-function libStats() {
-  let vols = 0, series = 0, complete = 0, longest = 0, run = 0, read = 0, plat = 0;
-  for (const s of cleanList()) {
-    read += (s.read || []).length;
-    if (medalOf(s) === 'pt') plat++;
-    const o = s.owned || []; if (!o.length) continue;
-    series++; vols += o.length; longest = Math.max(longest, o.length);
-    const set = new Set(o); let r = 0; while (set.has(r + 1)) r++;
-    run = Math.max(run, r);
-    const t = totalOf(s); if (t && r >= t) complete++;
-  }
-  return { vols, series, complete, longest, run, read, plat };
-}
-
-/* ---------------- Statistiche (solo libreria normale, mai +18) ----------------
-   Tutto calcolato dai dati che ci sono già. Le date di aggiunta esistono per serie, non per volume:
-   per questo il grafico nel tempo conta le serie. */
-const MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
-const MONTHS_LONG = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-function readingStats() {
-  const list = cleanList().filter(s => s.owned?.length);
-  let owned = 0, readOwned = 0;
-  const genres = new Map(), authors = new Map(), near = [];
-  let complete = 0, gaps = 0;
-  const now = new Date(), months = Array.from({ length: 12 }, (_, k) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - 11 + k, 1);
-    return { y: d.getFullYear(), m: d.getMonth(), n: 0 };
-  });
-  for (const s of list) {
-    const o = s.owned, rd = new Set(s.read || []);
-    owned += o.length; readOwned += o.filter(n => rd.has(n)).length;
-    for (const g of s.genres || []) genres.set(g, (genres.get(g) || 0) + o.length);
-    for (const a of s.authors || []) authors.set(a, (authors.get(a) || 0) + o.length);
-    const t = totalOf(s);
-    if (t) {
-      const have = new Set(o), miss = [];
-      for (let i = 1; i <= t; i++) if (!have.has(i)) miss.push(i);
-      if (!miss.length) complete++;
-      else if (miss.length <= 3) near.push({ s, miss });
-    }
-    const top = Math.max(...o); if (o.length < top) gaps++;
-    if (s.addedAt) {
-      const d = new Date(s.addedAt), b = months.find(x => x.y === d.getFullYear() && x.m === d.getMonth());
-      if (b) b.n++;
-    }
-  }
-  const it = new Map(GENRES);
-  const top = (map, k, name = x => x) => [...map].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(b[0])).slice(0, k).map(([key, n]) => ({ name: name(key), n }));
-  near.sort((a, b) => a.miss.length - b.miss.length || titleOf(a.s).localeCompare(titleOf(b.s)));
-  // quante serie c'erano in libreria alla fine di ogni mese (le serie senza data contano da sempre)
-  const growth = months.map(b => { const end = new Date(b.y, b.m + 1, 1).getTime(); return { ...b, total: list.filter(s => !s.addedAt || s.addedAt < end).length }; });
-  return {
-    series: list.length, owned, readOwned, toRead: owned - readOwned, complete, gaps, growth,
-    genres: top(genres, 6, g => it.get(g) || g), authors: top(authors, 5), near: near.slice(0, 6), nearAll: near.length, months,
-  };
-}
-const andList = a => (a.length > 1 ? `${a.slice(0, -1).join(', ')} e ${a.at(-1)}` : String(a[0]));
-// barre orizzontali di una sola serie di dati: nome a sinistra, valore scritto a destra (niente legenda, il colore è uno)
-const barsHTML = (rows, unit) => {
-  const max = Math.max(...rows.map(r => r.n), 1);
-  return `<ul class="st-bars">${rows.map(r => `<li title="${esc(r.name)}: ${r.n} ${unit(r.n)}">
-    <span class="st-bn">${esc(r.name)}</span><span class="st-bv mono">${r.n}</span>
-    <span class="st-track" aria-hidden="true"><i style="width:${Math.max(r.n / max * 100, 2)}%"></i></span></li>`).join('')}</ul>`;
-};
-// anello della lettura: la parte letta col colore di sistema, la percentuale al centro
-const ringHTML = pct => {
-  const C = 2 * Math.PI * 42;
-  return `<div class="st-ring" role="img" aria-label="${pct}% letto">
-    <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="st-ring-bg" cx="50" cy="50" r="42"/><circle class="st-ring-fg" cx="50" cy="50" r="42" stroke-dasharray="${(pct / 100 * C).toFixed(1)} ${C.toFixed(1)}"/></svg>
-    <span class="st-hero" aria-hidden="true"><b class="mono">${pct}%</b><small>letto</small></span>
-  </div>`;
-};
-// crescita: linea con l'area sotto, una sola serie di dati; primo e ultimo valore scritti accanto alla linea
-function growthHTML(g) {
-  const max = Math.max(...g.map(b => b.total), 1), min = Math.min(...g.map(b => b.total));
-  const lo = Math.max(0, min - Math.ceil((max - min) * 0.25) - 1);
-  const X = i => (i / (g.length - 1)) * 100, Y = v => 94 - ((v - lo) / (max - lo || 1)) * 80;
-  const pts = g.map((b, i) => `${X(i).toFixed(2)},${Y(b.total).toFixed(2)}`).join(' ');
-  const first = g[0], last = g.at(-1);
-  return `<div class="st-line">
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <polygon class="st-area" points="0,100 ${pts} 100,100"/>
-      <polyline class="st-stroke" points="${pts}"/>
-    </svg>
-    <span class="st-dot" style="top:${Y(last.total).toFixed(2)}%" aria-hidden="true"></span>
-    <span class="st-lv end mono" style="top:${Y(last.total).toFixed(2)}%" aria-hidden="true">${last.total}</span>
-    <span class="st-lv start mono" style="top:${Y(first.total).toFixed(2)}%" aria-hidden="true">${first.total}</span>
-  </div>
-  <ol class="st-axis" aria-hidden="true">${g.map(b => `<li>${MONTHS[b.m]}</li>`).join('')}</ol>
-  <table class="sr-only"><caption>Serie in libreria alla fine del mese</caption><tbody>${g.map(b => `<tr><th>${MONTHS_LONG[b.m]} ${b.y}</th><td>${b.total}</td></tr>`).join('')}</tbody></table>`;
-}
-// barra divisa in parti, stessa tinta a intensità diverse; i nomi stanno nella legenda sotto
-const splitHTML = parts => `<div class="st-split" aria-hidden="true">${parts.filter(p => p.n).map(p => `<i class="${p.cls}" style="flex-grow:${p.n}" title="${p.name}: ${p.n}"></i>`).join('')}</div>`;
-
-function statsHTML(numbers) {
-  const x = readingStats();
-  const head = `<div class="sec-head"><h2 class="h-sec" id="num-h">Statistiche</h2><p class="sub">La libreria in numeri</p></div>`;
-  if (!x.series) return `<section class="prof-num" aria-labelledby="num-h">${head}${numbers}<p class="st-note">Grafici e classifiche compaiono quando aggiungi la prima serie.</p></section>`;
-  const pct = x.owned ? Math.round(x.readOwned / x.owned * 100) : 0;
-  const mMax = Math.max(...x.months.map(b => b.n), 1), added = x.months.reduce((a, b) => a + b.n, 0);
-  const rest = x.series - x.complete - x.nearAll, grew = x.growth.at(-1).total - x.growth[0].total;
-  return `
-    <section class="prof-num" aria-labelledby="num-h">
-      ${head}
-      ${numbers}
-      <div class="st-grid">
-        <article class="st-card glass">
-          <h3 class="h-sub">Lettura</h3>
-          <div class="st-read">
-            ${ringHTML(pct)}
-            <dl class="st-legend">
-              <div><dt><i class="st-sw p1"></i>Letti</dt><dd class="mono">${x.readOwned}</dd></div>
-              <div><dt><i class="st-sw p3"></i>Da leggere</dt><dd class="mono">${x.toRead}</dd></div>
-            </dl>
-          </div>
-          <p class="st-note">Sui ${x.owned} ${volWord(x.owned)} che hai.</p>
-        </article>
-        <article class="st-card glass">
-          <h3 class="h-sub">Serie</h3>
-          ${splitHTML([{ n: x.complete, cls: 'p1', name: 'Complete' }, { n: x.nearAll, cls: 'p2', name: 'A un passo' }, { n: rest, cls: 'p3', name: 'Le altre' }])}
-          <dl class="st-dl">
-            <div><dt><i class="st-sw p1"></i>Complete</dt><dd class="mono">${x.complete}</dd></div>
-            <div><dt><i class="st-sw p2"></i>A un passo</dt><dd class="mono">${x.nearAll}</dd></div>
-            <div><dt><i class="st-sw p3"></i>Le altre</dt><dd class="mono">${rest}</dd></div>
-          </dl>
-          <p class="st-note">A un passo: mancano al massimo 3 volumi.${x.gaps ? ` <b>${x.gaps === 1 ? 'Una serie ha' : `${x.gaps} serie hanno`} dei buchi</b>: manca qualche volume prima dell'ultimo che hai.` : ''}</p>
-        </article>
-        ${x.near.length ? `<article class="st-card glass st-wide">
-          <h3 class="h-sub">Quasi complete</h3>
-          <ul class="st-near">${x.near.map(({ s, miss }) => `<li><a href="#/manga/${s.id}">${esc(titleOf(s))}</a><span>${miss.length === 1 ? 'manca il volume' : 'mancano i volumi'} <b class="mono">${andList(miss)}</b></span></li>`).join('')}</ul>
-        </article>` : ''}
-        ${x.genres.length ? `<article class="st-card glass">
-          <h3 class="h-sub">Generi più presenti</h3>
-          ${barsHTML(x.genres, volWord)}
-          <p class="st-note">Volumi che hai, per genere. Una serie può avere più generi.</p>
-        </article>` : ''}
-        ${x.authors.length ? `<article class="st-card glass">
-          <h3 class="h-sub">Autori più collezionati</h3>
-          ${barsHTML(x.authors, volWord)}
-          <p class="st-note">Volumi che hai, per autore.</p>
-        </article>` : ''}
-        <article class="st-card glass st-half">
-          <h3 class="h-sub">La libreria nell'ultimo anno</h3>
-          ${growthHTML(x.growth)}
-          <p class="st-note">Serie in libreria alla fine di ogni mese: ${grew > 0 ? `${grew} in più in un anno` : 'nessuna in più in un anno'}.</p>
-        </article>
-        ${added ? `<article class="st-card glass st-half">
-          <h3 class="h-sub">Serie aggiunte negli ultimi 12 mesi</h3>
-          <ol class="st-cols">${x.months.map(b => `<li title="${MONTHS_LONG[b.m]} ${b.y}: ${b.n} ${b.n === 1 ? 'serie' : 'serie'}">
-            <span class="st-col"><span class="st-cv mono">${b.n || ''}</span><i aria-hidden="true" style="height:${b.n ? Math.max(b.n / mMax * 100, 4) : 0}%"></i></span>
-            <span class="st-cm">${MONTHS[b.m]}</span></li>`).join('')}</ol>
-          <p class="st-note">${added} ${added === 1 ? 'serie aggiunta' : 'serie aggiunte'} in un anno. Conta il giorno in cui la serie è entrata in libreria.</p>
-        </article>` : ''}
-      </div>
-    </section>`;
-}
-
-export const ACHIEVEMENTS = [
-  { id: 'vol1', key: 'vols', goal: 1, name: 'Primo volume', desc: 'Segna il primo volume della tua libreria.' },
-  { id: 'vol10', key: 'vols', goal: 10, name: 'Scaffale avviato', desc: '10 volumi in libreria.' },
-  { id: 'vol25', key: 'vols', goal: 25, name: 'Mensola piena', desc: '25 volumi in libreria.' },
-  { id: 'vol50', key: 'vols', goal: 50, name: 'Archivista', desc: '50 volumi in libreria.' },
-  { id: 'vol100', key: 'vols', goal: 100, name: 'Bibliotecario', desc: '100 volumi in libreria.' },
-  { id: 'vol250', key: 'vols', goal: 250, name: 'Custode della Grande Biblioteca', desc: '250 volumi in libreria.' },
-  { id: 'vol500', key: 'vols', goal: 500, name: 'Cardinal', desc: '500 volumi: la biblioteca è tua.' },
-  { id: 'ser3', key: 'series', goal: 3, name: 'Tre mondi', desc: 'Volumi di 3 serie diverse.' },
-  { id: 'ser10', key: 'series', goal: 10, name: 'Multiverso', desc: 'Volumi di 10 serie diverse.' },
-  { id: 'ser25', key: 'series', goal: 25, name: 'Enciclopedia', desc: 'Volumi di 25 serie diverse.' },
-  { id: 'read1', key: 'read', goal: 1, name: 'Prima lettura', desc: 'Segna il primo volume letto.' },
-  { id: 'read25', key: 'read', goal: 25, name: 'Lettore assiduo', desc: '25 volumi letti.' },
-  { id: 'read100', key: 'read', goal: 100, name: 'Divoratore', desc: '100 volumi letti.' },
-  { id: 'run10', key: 'run', goal: 10, name: 'Senza buchi', desc: 'Dal volume 1 al 10 di una serie, senza saltarne uno.' },
-  { id: 'long50', key: 'longest', goal: 50, name: 'Lunga corsa', desc: '50 volumi della stessa serie.' },
-  { id: 'comp1', key: 'complete', goal: 1, name: 'Primo oro', desc: 'Tutti i volumi pubblicati di una serie.' },
-  { id: 'comp5', key: 'complete', goal: 5, name: 'Completista', desc: '5 serie complete.' },
-  { id: 'plat1', key: 'plat', goal: 1, name: 'Primo platino', desc: 'Una serie completa e letta dal primo all\'ultimo volume.' },
-];
-
-export function checkAchievements() {
-  if (!UID) return [];
-  const st = libStats(), got = DB.settings.achievements || {};
-  const fresh = ACHIEVEMENTS.filter(x => !got[x.id] && st[x.key] >= x.goal);
-  if (fresh.length) {
-    const now = Date.now();
-    DB.settings.achievements = { ...got, ...Object.fromEntries(fresh.map(x => [x.id, now])) };
-    settingsTouched();
-  }
-  return fresh;
-}
-
-const badgeHTML = x => `<span class="badge" aria-hidden="true"><i>${x.goal}</i></span>`;
-export function announce(list) {
-  const x = list[list.length - 1];
-  special(`<span class="achv on">${badgeHTML(x)}</span><span><small>${list.length > 1 ? `${list.length} obiettivi sbloccati` : 'Obiettivo sbloccato'}</small><b>${esc(x.name)}</b></span>`);
-}
 export function announceMedal(s, m) {
+  confetti(m);
   special(`${medalHTML(m)}<span><small>${MEDAL[m].name}: ${MEDAL[m].text}</small><b>${esc(titleOf(s))}</b></span>`);
 }
 
 export let profileEditing = false; // true sulla pagina di modifica: i dati che arrivano dalla rete non la ridisegnano
 export function setProfileEditing(v) { profileEditing = v; }
-const fmtDate = ts => new Date(ts).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
 
 // immagine del profilo a tutto schermo (stesso visore delle copertine): X, Esc o tocco fuori dall'immagine per chiudere
 function openAvatar(p, from) {
@@ -350,27 +157,13 @@ export function renderProfile(sub) {
         <div><dt>Obiettivi</dt><dd class="mono">${unlocked}/${ACHIEVEMENTS.length}</dd></div>
       </dl>`)}
 
-      <section class="prof-achv" aria-labelledby="achv-h">
-        <div class="sec-head"><h2 class="h-sec" id="achv-h">Obiettivi</h2><p class="sub">${unlocked} di ${ACHIEVEMENTS.length} sbloccati</p></div>
-        <ul class="achv-grid">
-          ${ACHIEVEMENTS.map(x => {
-            const on = !!got[x.id], v = Math.min(st[x.key], x.goal);
-            return `<li class="achv ${on ? 'on' : ''}">
-              ${badgeHTML(x)}
-              <div class="achv-t">
-                <b>${esc(x.name)}</b>
-                <p>${esc(x.desc)}</p>
-                ${on ? `<small>Sbloccato il ${fmtDate(got[x.id])}</small>`
-                     : `<span class="prog" aria-hidden="true"><i style="width:${(v / x.goal) * 100}%"></i></span><small class="mono">${v}/${x.goal}</small>`}
-              </div>
-            </li>`;
-          }).join('')}
-        </ul>
-      </section>
+      ${achvHTML()}
       </div>
     </section>`;
 
   if (editing) { bindProfileEdit(p); return; }
+  bindStats(view);
+  bindAchv(view);
   $('#av-open')?.addEventListener('click', e => openAvatar(p, e.currentTarget));
   // dal profilo alla modifica: Indietro e Annulla tornano qui con la cronologia (stessa posizione)
   $('#prof-edit').addEventListener('click', () => { editFromProfile = true; });
