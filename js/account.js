@@ -441,7 +441,6 @@ export function onSyncState() {
   if (signedIn() && s) {
     s.innerHTML = savedText(Sync.state);
     s.classList.toggle('err', Sync.state.status === 'error');
-    const b = $('#sync-now'); if (b) b.disabled = Sync.state.status === 'syncing';
     return;
   }
   // da dentro, #/accesso esiste solo durante la conferma dell'email: non va ridisegnato.

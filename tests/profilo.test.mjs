@@ -24,12 +24,55 @@ const stats = p => p.evaluate(() => ({
   gapsNote: [...document.querySelectorAll('.st-card .st-note')].map(e => e.textContent).find(t => t.includes('buchi')),
   growth: document.querySelectorAll('.st-axis li').length,
   growthEnd: document.querySelector('.st-lv.end')?.textContent,
-  order: [...document.querySelector('.prof').children].map(e => [...e.classList].find(c => c.startsWith('prof-'))).join(),
+  order: [...document.querySelectorAll('.prof > .prof-head, .prof-rest > *')].map(e => [...e.classList].find(c => c.startsWith('prof-'))).join(),
   adult: document.body.innerText.includes('Adulto X') || document.body.innerText.includes('Autore X'),
   over: document.documentElement.scrollWidth > innerWidth,
 }));
 
 export default {
+  'modifica sul posto: stessa intestazione, sfondo e immagini in Storage': async t => {
+    for (const width of [390, 1280]) {
+      const { p, go, db } = await t.open({ seed: SEED, width });
+      await go('#/profilo'); await t.wait(1500);
+      const r0 = await p.$eval('.prof-head', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width }; });
+      await p.$eval('#prof-edit', b => b.click()); await t.wait(900);
+      const r1 = await p.$eval('.prof-head', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, form: e.tagName }; });
+      t.check(`${width}: stessa intestazione, ora modificabile`, r1.form === 'FORM' && Math.abs(r1.x - r0.x) < 1 && Math.abs(r1.y - r0.y) < 1 && Math.abs(r1.w - r0.w) < 1, [r0, r1]);
+      t.check(`${width}: il resto è attenuato e non si tocca`, await p.$eval('.prof-rest', e => e.inert && getComputedStyle(e).opacity < 0.6));
+      t.check(`${width}: icone per immagine e sfondo`, !!(await p.$('#av-btn svg')) && !!(await p.$('#bg-edit svg')));
+      t.check(`${width}: scelte dell'immagine nascoste`, await p.$eval('#av-menu', m => getComputedStyle(m).visibility === 'hidden'));
+      await tap(p, '#av-btn'); await t.wait(500);
+      t.check(`${width}: l'icona apre Cambia immagine`, await p.$eval('#av-menu', m => getComputedStyle(m).visibility === 'visible' && getComputedStyle(m).opacity === '1' && m.textContent.includes('immagine')));
+      await p.keyboard.press('Escape'); await t.wait(450);
+      t.check(`${width}: Esc le richiude`, await p.$eval('#av-menu', m => getComputedStyle(m).visibility === 'hidden'));
+      await tap(p, '#bg-edit'); await p.waitForSelector('dialog.bn-dlg[open]'); await t.wait(400);
+      await p.$eval('.bn-tile[data-id="circuito"]', b => b.click()); await t.wait(200);
+      t.check(`${width}: lo sfondo si vede subito`, await p.$eval('.prof-head > .ph-bg', e => e.dataset.bg === 'circuito'));
+      // foto: il ritaglio ha la forma dell'intestazione su questo schermo, e l'immagine non si deforma
+      const ratio = r1.w / await p.$eval('.prof-head', e => e.getBoundingClientRect().height);
+      await (await p.$('#bn-file')).uploadFile(path.join(ROOT, 'og.png'));
+      await p.waitForSelector('dialog.crop-dlg[open]', { timeout: 4000 }); await t.wait(600);
+      const st = await p.$eval('.crop-stage', e => { const b = e.getBoundingClientRect(), i = e.querySelector('img'); return { r: b.width / b.height, k: (parseFloat(i.style.width) / parseFloat(i.style.height)) }; });
+      t.check(`${width}: ritaglio con la forma dell'intestazione`, Math.abs(st.r - ratio) < 0.03, [st.r, ratio]);
+      t.check(`${width}: immagine non deformata`, Math.abs(st.k - 1200 / 630) < 0.01, st.k);
+      await p.click('#crop-ok'); await t.wait(600);
+      t.check(`${width}: foto nell'intestazione, a riempire`, await p.$eval('.prof-head > .ph-bg img', i => getComputedStyle(i).objectFit === 'cover'));
+      await tap(p, '#profile-form button[type="submit"]'); await t.wait(900);
+      const pr = (await db()).settings.profile || {}, up = await p.evaluate(() => window.__uploads || []);
+      t.check(`${width}: sfondo caricato in Storage e salvato`, pr.banner === 'foto' && !!pr.bannerImg && up.some(x => /^uT\/banner-\d+\.jpg$/.test(x)), { banner: pr.banner, up });
+      t.check(`${width}: tornati al profilo, con la foto`, (await p.evaluate(() => location.hash)) === '#/profilo' && !!(await p.$('header.prof-head > .ph-bg[data-bg="foto"] img')));
+    }
+  },
+  'account in Sistema, non nel profilo': async t => {
+    const { p, go } = await t.open({ seed: SEED });
+    await go('#/profilo'); await t.wait(1500);
+    t.check('niente account nel profilo', !(await p.$('#sign-out, #del-ask, #g-link, .prof-acct')));
+    await go('#/sistema'); await t.wait(1500);
+    const secs = await p.$$eval('.sys-sec h2', h => h.map(x => x.textContent.trim()).join());
+    t.check('sezioni di Sistema', secs === 'Personalizza,Dati,Account,Cardinal', secs);
+    t.check('Esci, Google ed Elimina in Sistema', !!(await p.$('#sign-out')) && !!(await p.$('#g-link, #g-unlink')) && !!(await p.$('#del-ask')));
+    t.check('niente Salva ora', !(await p.$('#sync-now')));
+  },
   'statistiche su telefono': async t => {
     const { p, go } = await t.open({ seed: SEED });
     await go('#/profilo'); await t.wait(1800);
@@ -38,7 +81,7 @@ export default {
     t.check('complete, a un passo, le altre: 2, 3, 1', s.dl.join() === '2,3,1', s.dl);
     t.check('serie con buchi nella nota', s.gapsNote?.includes('2 serie hanno dei buchi'), s.gapsNote);
     t.check('crescita: 12 mesi, ultimo valore 6', s.growth === 12 && s.growthEnd === '6', s);
-    t.check('ordine: chi sei, statistiche, obiettivi, account', s.order === 'prof-head,prof-num,prof-achv,prof-acct', s.order);
+    t.check('ordine: chi sei, statistiche, obiettivi', s.order === 'prof-head,prof-num,prof-achv', s.order);
     t.check('quasi complete con i numeri', s.near.some(x => x.includes('Frieren') && x.includes('manca il volume 8')) && s.near.some(x => x.includes('Monster') && x.includes('17 e 18')), s.near);
     t.check('generi in italiano', s.bars[0]?.includes('Azione') && s.bars[0]?.includes('Drammatico'), s.bars[0]);
     t.check('autori', s.bars[1]?.includes('Tatsuki Fujimoto'), s.bars[1]);

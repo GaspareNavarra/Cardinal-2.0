@@ -150,9 +150,42 @@ export async function signOut() {
   if (error) setSession(null);
 }
 
+// Immagini del profilo in Supabase Storage (supabase/007_profile_images.sql): contenitore pubblico "profile",
+// ognuno scrive solo in <id utente>/. Si caricano file nuovi (nome con l'ora), mai sovrascritti: così nessuna cache
+// mostra quello vecchio. Nel profilo resta solo l'indirizzo pubblico.
+const BUCKET = 'profile';
+export async function uploadImage(kind, blob) {
+  if (!sb || !session) throw new Error("Serve l'accesso per salvare le immagini.");
+  const path = `${session.user.id}/${kind}-${Date.now()}.jpg`;
+  const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+  if (error) {
+    const t = `${error.statusCode || ''} ${error.message || ''}`;
+    if (/fetch|network/i.test(t)) throw new Error("Serve la connessione per salvare l'immagine.");
+    if (/bucket|not found|404/i.test(t)) throw new Error('Le immagini non sono ancora attive sul server. Riprova più tardi.');
+    if (/size|large|413/i.test(t)) throw new Error("L'immagine è troppo pesante.");
+    throw new Error("Non riesco a salvare l'immagine. Riprova.");
+  }
+  return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+}
+// toglie le immagini che non si usano più (solo le nostre: gli indirizzi di Google o i data URL si ignorano)
+export async function removeImages(urls) {
+  if (!sb || !session) return;
+  const mark = `/object/public/${BUCKET}/`;
+  const paths = urls.filter(u => typeof u === 'string' && u.includes(mark)).map(u => decodeURIComponent(u.split(mark)[1].split('?')[0]))
+    .filter(p => p.startsWith(session.user.id + '/'));
+  if (paths.length) await sb.storage.from(BUCKET).remove(paths).catch(() => {});
+}
+async function removeAllImages() {
+  if (!sb || !session) return;
+  const dir = session.user.id;
+  const { data } = await sb.storage.from(BUCKET).list(dir, { limit: 100 });
+  if (data?.length) await sb.storage.from(BUCKET).remove(data.map(f => `${dir}/${f.name}`));
+}
+
 // Elimina l'account e tutto quello che è salvato online (funzione delete_my_account, supabase/003_delete_account.sql).
 export async function deleteAccount() {
   clearTimeout(timer);
+  await removeAllImages().catch(() => {}); // i file in Storage non spariscono da soli con l'account
   const { error } = await sb.rpc('delete_my_account');
   if (error) {
     const t = `${error.code || ''} ${error.message || ''}`;

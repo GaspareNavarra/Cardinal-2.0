@@ -256,7 +256,7 @@ export const go = h => (location.hash === h ? route() : (location.hash = h));
    Quando un riquadro cresce o si accorcia (campo che compare, messaggio, cambio Li ho / Letti,
    modifica del profilo…) passa dalla vecchia alla nuova altezza con una breve dissolvenza.
    Non scatta cambiando pagina (gli elementi sono nuovi) né ridimensionando la finestra. */
-const MORPH_SEL = '.gate-box, .vol-panel, .prof-head, .acct-card, .sys-card, .plot, .lib-tools';
+const MORPH_SEL = '.gate-box, .vol-panel, .prof-head, .sys-card, .plot, .lib-tools';
 const morphSize = new WeakMap(), morphing = new WeakSet();
 const morphRO = 'ResizeObserver' in window && MOTION ? new ResizeObserver(entries => {
   for (const { target: el } of entries) {
@@ -296,13 +296,18 @@ addEventListener('scroll', () => { if (curEntry != null) scrollMem.set(curEntry,
 // la pagina le lascia il suo spazio con --top-h (0 quando è nascosta, nelle pagine di accesso)
 { const top = document.querySelector('.top');
   if (top) new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')).observe(top); }
+// profilo e sua modifica sono la stessa pagina: si passa dall'una all'altra sul posto, senza cambio pagina (richiesta dell'utente)
+const PROF_RE = /^#\/profilo(\/modifica)?$/;
+let lastHash = location.hash;
 addEventListener('hashchange', () => {
+  const prevHash = lastHash; lastHash = location.hash;
   if (!started) return;
   if (curEntry != null) scrollMem.set(curEntry, scrollY);
   let id = entryId();
   const back = id != null && scrollMem.has(id);
   if (id == null) { id = newEntryId(); history.replaceState({ ...(history.state || {}), i: id }, ''); }
   curEntry = id;
+  if (PROF_RE.test(prevHash) && PROF_RE.test(location.hash) && prevHash !== location.hash && $('.prof-head', view)) { route(); return; }
   // la posizione si legge adesso: un evento di scorrimento rimasto in coda (tocchi Indietro mentre la pagina
   // scorre ancora per inerzia) arriva dopo e la sovrascriverebbe con quella della pagina che stai lasciando
   const y = back ? scrollMem.get(id) : location.hash.startsWith('#/cerca') ? null : 0;

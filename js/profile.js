@@ -1,12 +1,12 @@
 // Cardinal: profilo, medaglie e obiettivi.
 import { $, $$, esc, MOTION } from './core.js';
-import { DB, Sync, UID, keyFor, persist, save, settingsTouched } from './state.js';
+import { DB, Sync, UID, persist, save, settingsTouched } from './state.js';
 import { titleOf, totalOf, volWord } from './util.js';
 import { cleanList } from './nsfw.js';
 import { ICON, softDialog, special, toast } from './ui.js';
 import { view } from './router.js';
 import { MEDAL, medalHTML, medalOf } from './library.js';
-import { drawAccountButton, savedText } from './account.js';
+import { drawAccountButton } from './account.js';
 import { GENRES } from './search.js';
 
 /* ============================================================
@@ -19,7 +19,7 @@ export function profileOf() {
   const email = Sync?.state.email || '';
   // senza scelte tue, nome e foto vengono dall'account Google (se l'hai collegato)
   const g = Sync?.state || {};
-  return { name: p.name || g.name || email.split('@')[0] || 'Lettore', tag: DB.tag || '', bio: p.bio || '', avatar: p.avatar || g.avatar || null, custom: !!p.name, ownAvatar: !!p.avatar };
+  return { name: p.name || g.name || email.split('@')[0] || 'Lettore', tag: DB.tag || '', bio: p.bio || '', avatar: p.avatar || g.avatar || null, custom: !!p.name, ownAvatar: !!p.avatar, banner: p.banner || 'vetro', bannerImg: p.bannerImg || null };
 }
 
 function libStats() {
@@ -254,17 +254,81 @@ function avatarHTML(p) {
   </figure>`;
 }
 
+/* ---------------- Sfondo dell'intestazione ----------------
+   Idea dell'utente: sfondi già pronti (disegnati col colore di sistema, in CSS) o una foto sua.
+   La foto si ritaglia con la forma che l'intestazione ha sullo schermo in uso; sugli altri schermi si vede
+   la parte centrale: l'immagine si taglia (object-fit: cover), mai si deforma (richiesta dell'utente). */
+export const BANNERS = [
+  { id: 'vetro', name: 'Vetro' },
+  { id: 'griglia', name: 'Griglia olografica' },
+  { id: 'scansione', name: 'Linee di scansione' },
+  { id: 'scaffali', name: 'Scaffali' },
+  { id: 'circuito', name: 'Circuito' },
+  { id: 'aurora', name: 'Aurora' },
+];
+const bannerBg = (id, img) => `<div class="ph-bg" data-bg="${id === 'foto' && img ? 'foto' : esc(BANNERS.some(b => b.id === id) ? id : 'vetro')}" aria-hidden="true">${id === 'foto' && img ? `<img src="${esc(img)}" alt="" referrerpolicy="no-referrer">` : ''}</div>`;
+
+// le immagini scritte nel profilo come data URL (prima dello Storage) passano in Storage una volta, da sole
+let migrating = false;
+async function migrateImages() {
+  const pr = DB.settings.profile;
+  if (migrating || !pr || !Sync?.uploadImage || !UID || !Sync.state.uid) return;
+  const todo = [['avatar', 'avatar'], ['bannerImg', 'banner']].filter(([k]) => typeof pr[k] === 'string' && pr[k].startsWith('data:'));
+  if (!todo.length) return;
+  migrating = true;
+  try {
+    for (const [k, kind] of todo) {
+      const url = await Sync.uploadImage(kind, await (await fetch(pr[k])).blob());
+      if (DB.settings.profile?.[k] === pr[k]) DB.settings.profile = { ...DB.settings.profile, [k]: url };
+    }
+    settingsTouched(); save();
+  } catch { /* si riprova alla prossima apertura del profilo */ }
+  migrating = false;
+}
+
 export function renderProfile(sub) {
   profileEditing = sub === 'modifica';
-  if (profileEditing) { renderProfileEdit(); return; }
+  const editing = profileEditing;
   const fresh = checkAchievements();
   if (fresh.length) { persist(); Sync?.schedule(); announce(fresh); }
-  const p = profileOf(), st = libStats(), got = DB.settings.achievements || {}, ss = Sync.state;
+  const p = profileOf(), st = libStats(), got = DB.settings.achievements || {};
   const unlocked = ACHIEVEMENTS.filter(x => got[x.id]).length;
-  const prov = ss.providers || [], hasGoogle = prov.includes('google'), hasEmail = prov.includes('email') || !prov.length;
 
-  const head = `
+  // in modifica l'intestazione resta la stessa: i testi diventano campi, sull'immagine e sullo sfondo compaiono le icone
+  const head = editing ? `
+    <form class="prof-head glass is-editing" id="profile-form" novalidate aria-label="Modifica profilo">
+      ${bannerBg(p.banner, p.bannerImg)}
+      <button type="button" class="ph-tool" id="bg-edit" aria-label="Cambia lo sfondo" title="Cambia lo sfondo">${ICON.picture}</button>
+      <div class="av-edit">
+        <div id="av-preview">${avatarHTML(p)}</div>
+        <div class="av-tools">
+          <div class="av-menu" id="av-menu">
+            <label class="av-opt" for="av-file" tabindex="-1">${ICON.camera}<span>${p.avatar ? 'Cambia immagine' : 'Scegli immagine'}</span></label>
+            <button class="av-opt danger" type="button" id="av-clear" tabindex="-1" ${p.ownAvatar ? '' : 'hidden'}>${ICON.trash}<span>Elimina</span></button>
+          </div>
+          <button class="av-tool" type="button" id="av-btn" aria-label="Immagine del profilo" aria-expanded="false" aria-controls="av-menu" title="Immagine del profilo">${ICON.camera}</button>
+        </div>
+        <input type="file" id="av-file" accept="image/*" hidden>
+      </div>
+      <div class="prof-id">
+        <h1 class="prof-name pe-name">
+          <input class="pe-in" id="pf-name" maxlength="24" value="${esc(p.name)}" placeholder="Nome utente" aria-label="Nome utente" autocomplete="nickname" aria-describedby="pf-nt-hint">
+          <span class="prof-tag mono pe-tag">#<input class="pe-in mono" id="pf-tag" maxlength="5" value="${esc(p.tag)}" placeholder="TAG" aria-label="Tag" autocapitalize="characters" spellcheck="false" aria-describedby="pf-nt-hint"></span>
+        </h1>
+        <p class="pe-hint" id="pf-nt-hint">Il nome può essere uno qualunque. Il tag è solo tuo: da 3 a 5 lettere o numeri, e nessun altro può usarlo.</p>
+        <div class="pe-bio">
+          <textarea class="pe-in prof-bio" id="pf-bio" maxlength="160" rows="3" placeholder="Descrizione: cosa leggi, cosa stai cercando…" aria-label="Descrizione">${esc(p.bio)}</textarea>
+          <small class="pf-count mono" id="pf-count">${p.bio.length}/160</small>
+        </div>
+        <p class="status mono" id="pf-msg" role="status"></p>
+        <div class="row pe-act">
+          <button class="btn primary" type="submit">Salva</button>
+          <button class="btn ghost" type="button" id="pf-cancel">Annulla</button>
+        </div>
+      </div>
+    </form>` : `
     <header class="prof-head glass">
+      ${bannerBg(p.banner, p.bannerImg)}
       ${p.avatar ? `<button type="button" class="prof-av-btn" id="av-open" aria-label="Apri l'immagine del profilo">${avatarHTML(p)}</button>` : avatarHTML(p)}
       <div class="prof-id">
         <h1 class="prof-name"><span>${esc(p.name)}</span>${p.tag ? ` <span class="prof-tag mono">#${esc(p.tag)}</span>` : ''}</h1>
@@ -274,8 +338,9 @@ export function renderProfile(sub) {
     </header>`;
 
   view.innerHTML = `
-    <section class="prof">
+    <section class="prof ${editing ? 'prof-editing' : ''}">
       ${head}
+      <div class="prof-rest" ${editing ? 'inert' : ''}>
       ${statsHTML(`<dl class="facts prof-stats">
         <div><dt>Volumi</dt><dd class="mono">${st.vols}</dd></div>
         <div><dt>Letti</dt><dd class="mono">${st.read}</dd></div>
@@ -302,142 +367,76 @@ export function renderProfile(sub) {
           }).join('')}
         </ul>
       </section>
-
-      <section class="prof-acct" aria-labelledby="acct-h">
-      <div class="sec-head"><h2 class="h-sec" id="acct-h">Account</h2></div>
-      <div class="glass acct-card">
-        <div class="acct-main">
-          <h3 class="h-sub">Il tuo accesso</h3>
-          <p>Sei dentro come <b>${esc(ss.email)}</b>. La libreria si salva online da sola.</p>
-          <p class="status mono ${ss.status === 'error' ? 'err' : ''}" id="acct-status" role="status">${savedText(ss)}</p>
-          <div class="row">
-            <button class="btn" type="button" id="sync-now" ${ss.status === 'syncing' ? 'disabled' : ''}>Salva ora</button>
-            <button class="btn danger" type="button" id="sign-out">Esci dall'account</button>
-          </div>
-          <p class="hint">Esci solo da questo dispositivo. Rientrando, ritrovi tutto com'era.</p>
-          <p class="hint acct-legal"><a href="privacy.html">Privacy e condizioni d'uso</a></p>
-        </div>
-        <div class="methods">
-          <h3 class="h-sub">Modi per entrare</h3>
-          <ul class="method-list">
-            ${hasEmail ? `<li><span class="m-ico">${ICON.user}</span><span>Email e password</span><span class="m-on mono">attivo</span></li>` : ''}
-            <li><span class="m-ico">${ICON.google}</span><span>Google</span>${hasGoogle
-              ? `<span class="m-on mono">collegato</span>${hasEmail ? '<button class="btn ghost danger m-act" type="button" id="g-unlink">Scollega</button>' : ''}`
-              : '<button class="btn m-act" type="button" id="g-link">Collega Google</button>'}</li>
-          </ul>
-          <p class="status mono" id="g-msg" role="status"></p>
-          <p class="hint">${hasGoogle ? 'Puoi entrare con Google o con la tua email: è sempre la stessa libreria.' : 'Collegando Google potrai entrare con un tocco, ritrovando questa libreria.'}</p>
-        </div>
-        <div class="methods acct-del">
-          <h3 class="h-sub">Elimina account</h3>
-          <p class="hint">Cancella l'account e la libreria salvata online, su tutti i dispositivi. Se vuoi tenere i dati, prima scarica un backup da <a href="#/sistema">Sistema</a>.</p>
-          <div class="row"><button class="btn danger" type="button" id="del-ask">Elimina account</button></div>
-          <div class="del-confirm" id="del-confirm" hidden>
-            <p><b>Non si può annullare.</b> Spariscono serie, volumi, profilo e obiettivi.</p>
-            <label>Scrivi <span class="mono">elimina</span> per confermare<input class="field" id="del-word" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-            <div class="row">
-              <button class="btn danger del-go" type="button" id="del-go" disabled>Elimina per sempre</button>
-              <button class="btn ghost" type="button" id="del-no">Annulla</button>
-            </div>
-            <p class="status mono" id="del-msg" role="status"></p>
-          </div>
-        </div>
       </div>
-      </section>
     </section>`;
 
-  const delBox = $('#del-confirm');
-  $('#del-ask').addEventListener('click', () => { delBox.hidden = false; $('#del-ask').hidden = true; $('#del-word').focus(); });
-  $('#del-no').addEventListener('click', () => { delBox.hidden = true; $('#del-ask').hidden = false; $('#del-word').value = ''; $('#del-go').disabled = true; });
-  $('#del-word').addEventListener('input', e => { $('#del-go').disabled = e.target.value.trim().toLowerCase() !== 'elimina'; });
-  $('#del-go').addEventListener('click', async () => {
-    const msg = $('#del-msg'), uid = UID;
-    $$('#del-confirm button').forEach(b => (b.disabled = true));
-    msg.classList.remove('err'); msg.innerHTML = '<span class="cur">elimino l\'account</span>';
-    try {
-      await Sync.deleteAccount();
-      try { localStorage.removeItem(keyFor(uid)); } catch {}
-      toast('Account eliminato. Grazie di aver usato Cardinal');
-    } catch (err) {
-      msg.classList.add('err'); msg.textContent = err.message;
-      $('#del-no').disabled = false; $('#del-go').disabled = false;
-    }
-  });
-  $('#sync-now').addEventListener('click', () => Sync.syncNow());
-  $('#sign-out').addEventListener('click', async () => { await Sync.signOut(); toast('Sei uscito dall\'account'); });
-  const gAct = async (btn, fn) => {
-    const msg = $('#g-msg');
-    btn.disabled = true; msg.classList.remove('err'); msg.innerHTML = '<span class="cur">attendo Google</span>';
-    try { await fn(); } catch (err) { msg.classList.add('err'); msg.textContent = err.message; btn.disabled = false; }
-  };
-  $('#g-link')?.addEventListener('click', e => gAct(e.currentTarget, () => Sync.linkGoogle()));
-  $('#g-unlink')?.addEventListener('click', e => gAct(e.currentTarget, async () => {
-    await Sync.unlinkGoogle(); toast('Google scollegato: entri con email e password'); renderProfile();
-  }));
-
+  if (editing) { bindProfileEdit(p); return; }
   $('#av-open')?.addEventListener('click', e => openAvatar(p, e.currentTarget));
   // dal profilo alla modifica: Indietro e Annulla tornano qui con la cronologia (stessa posizione)
   $('#prof-edit').addEventListener('click', () => { editFromProfile = true; });
+  migrateImages();
 }
 
-/* ---------------- Modifica del profilo: pagina dedicata (#/profilo/modifica) ----------------
-   Richiesta dell'utente: una pagina a parte, con i campi già scritti con i dati in uso. Si cambia anche un campo solo.
-   Nome utente: uno qualunque, anche uguale a quello di altri. Tag: unico (vincolo su user_tags), ma si può cambiare. */
+/* ---------------- Modifica del profilo (#/profilo/modifica) ----------------
+   Richiesta dell'utente: l'intestazione resta identica e si modifica sul posto (i testi diventano campi), con le icone
+   per l'immagine e, in alto a destra, per lo sfondo. Il resto della pagina si attenua e non si tocca.
+   Si cambia anche un campo solo. Nome utente: uno qualunque. Tag: unico (vincolo su user_tags), ma si può cambiare. */
 const defaultName = () => { const g = Sync?.state || {}; return g.name || (g.email || '').split('@')[0] || 'Lettore'; };
 // arrivati dal profilo: si torna indietro nella cronologia (come il tasto Indietro), altrimenti si va al profilo
 let editFromProfile = false;
 const backToProfile = () => { if (editFromProfile && location.hash === '#/profilo/modifica') history.back(); else location.hash = '#/profilo'; editFromProfile = false; };
+const toBlob = async url => (await fetch(url)).blob();
 
-function renderProfileEdit() {
-  const p = profileOf();
-  view.innerHTML = `
-    <section class="prof prof-edit">
-      <div class="pe-top">
-        <a class="btn ghost back" href="#/profilo" id="pe-back">${ICON.back}Profilo</a>
-        <h1 class="h-title">Modifica profilo</h1>
-      </div>
-      <form class="glass prof-form" id="profile-form" novalidate>
-        <div class="av-pick">
-          <div id="av-preview">${avatarHTML(p)}</div>
-          <label class="btn" for="av-file">${p.avatar ? 'Cambia immagine' : 'Scegli immagine'}</label>
-          <input type="file" id="av-file" accept="image/*" hidden>
-          <button class="btn ghost" type="button" id="av-clear" ${p.ownAvatar ? '' : 'hidden'}>Rimuovi immagine</button>
-        </div>
-        <div class="prof-fields">
-          <div class="name-tag">
-            <label>Nome utente<input class="field" id="pf-name" maxlength="24" value="${esc(p.name)}" autocomplete="nickname" aria-describedby="pf-nt-hint"></label>
-            <label>Tag<span class="tag-in"><span aria-hidden="true">#</span><input class="field mono" id="pf-tag" maxlength="5" value="${esc(p.tag)}" placeholder="K7QX2" autocapitalize="characters" spellcheck="false" aria-describedby="pf-nt-hint"></span></label>
-          </div>
-          <p class="hint" id="pf-nt-hint">Il nome utente può essere uno qualunque, anche uguale a quello di altri. Il tag invece è solo tuo: da 3 a 5 lettere o numeri, per esempio ADMIN, e nessun altro account può usarlo.</p>
-          <label>Descrizione<textarea class="field" id="pf-bio" maxlength="160" rows="3" placeholder="Cosa leggi, cosa stai cercando…">${esc(p.bio)}</textarea><small class="pf-count mono" id="pf-count">${p.bio.length}/160</small></label>
-          <p class="status mono" id="pf-msg" role="status"></p>
-          <div class="row">
-            <button class="btn primary" type="submit">Salva</button>
-            <button class="btn ghost" type="button" id="pf-cancel">Annulla</button>
-          </div>
-        </div>
-      </form>
-    </section>`;
-
-  // avatar = solo l'immagine scelta da te; senza, si vede quella di Google (se c'è)
-  let avatar = p.ownAvatar ? p.avatar : null;
-  const preview = () => {
+function bindProfileEdit(p) {
+  const pr = DB.settings.profile || {};
+  // quello che si sta scegliendo: data URL = nuovo (si carica in Storage al salvataggio), indirizzo = già salvato
+  let avatar = p.ownAvatar ? p.avatar : null, banner = pr.banner || 'vetro', bannerImg = pr.bannerImg || null;
+  const head = $('#profile-form');
+  const drawAvatar = () => {
     $('#av-preview').innerHTML = avatarHTML({ ...p, avatar: avatar || Sync.state.avatar });
     $('#av-clear').hidden = !avatar;
-    $('label[for="av-file"]').textContent = avatar || Sync.state.avatar ? 'Cambia immagine' : 'Scegli immagine';
+    const t = avatar || Sync.state.avatar ? 'Cambia immagine' : 'Scegli immagine';
+    $('label[for="av-file"] span').textContent = t;
   };
+  const drawBanner = () => { $('.ph-bg', head).outerHTML = bannerBg(banner, bannerImg); };
+  // una sola icona dentro l'immagine: toccandola compaiono "Cambia immagine" ed "Elimina" (richiesta dell'utente)
+  const avBtn = $('#av-btn'), avMenu = $('#av-menu');
+  const menu = open => {
+    avMenu.classList.toggle('open', open); avBtn.setAttribute('aria-expanded', open);
+    $$('.av-opt', avMenu).forEach(o => (o.tabIndex = open ? 0 : -1));
+    if (open) $('.av-opt', avMenu).focus({ preventScroll: true });
+  };
+  avBtn.addEventListener('click', () => menu(!avMenu.classList.contains('open')));
+  const offMenu = e => { if (!avMenu.isConnected) { document.removeEventListener('pointerdown', offMenu, true); return; } if (!e.target.closest('.av-tools')) menu(false); };
+  document.addEventListener('pointerdown', offMenu, true);
+  avMenu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); menu(false); avBtn.focus(); } });
+  $('label[for="av-file"]').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#av-file').click(); } });
+  $('label[for="av-file"]').addEventListener('click', () => menu(false));
   $('#av-file').addEventListener('change', async e => {
     const f = e.target.files?.[0]; if (!f) return;
-    try { const cut = await cropAvatar(f, $('label[for="av-file"]')); if (cut) { avatar = cut; preview(); } }
+    try { const cut = await cropImage(f, avBtn); if (cut) { avatar = cut; drawAvatar(); } }
     catch { toast('Non riesco a leggere questa immagine. Prova con un JPG o un PNG.'); }
     e.target.value = '';
   });
-  $('#av-clear').addEventListener('click', () => { avatar = null; preview(); });
+  $('#av-clear').addEventListener('click', () => { avatar = null; drawAvatar(); menu(false); avBtn.focus(); });
+  $('#bg-edit').addEventListener('click', e => openBannerPicker(e.currentTarget, head, { banner, bannerImg }, (b, img) => { banner = b; bannerImg = img; drawBanner(); }));
+
+  // la spiegazione del tag compare solo quando si scrive nel nome o nel tag
+  const hint = $('#pf-nt-hint');
+  for (const el of [$('#pf-name'), $('#pf-tag')]) {
+    el.addEventListener('focus', () => hint.classList.add('on'));
+    el.addEventListener('blur', () => setTimeout(() => { if (!head.contains(document.activeElement) || !/pf-(name|tag)/.test(document.activeElement.id)) hint.classList.remove('on'); }, 0));
+  }
+  // il campo del nome è largo quanto il nome (come il testo che sostituisce)
+  const ctx = document.createElement('canvas').getContext('2d');
+  const fitName = () => { const i = $('#pf-name'), cs = getComputedStyle(i); ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; i.style.width = `calc(${Math.ceil(ctx.measureText(i.value || i.placeholder).width + (parseFloat(cs.letterSpacing) || 0) * (i.value || i.placeholder).length)}px + 20px + 6px)`; };
+  fitName();
+  document.fonts?.ready.then(() => { if ($('#pf-name')) fitName(); }); // misurato di nuovo col carattere vero
+  $('#pf-name').addEventListener('input', fitName);
   $('#pf-bio').addEventListener('input', e => { $('#pf-count').textContent = `${e.target.value.length}/160`; });
   $('#pf-tag').addEventListener('input', e => { e.target.value = e.target.value.replace(/[^a-z0-9]/gi, '').toUpperCase(); });
   $('#pf-cancel').addEventListener('click', backToProfile);
-  $('#pe-back').addEventListener('click', e => { e.preventDefault(); backToProfile(); });
-  $('#profile-form').addEventListener('submit', async e => {
+  head.addEventListener('submit', async e => {
     e.preventDefault();
     let name = $('#pf-name').value.trim().replace(/\s+/g, ' ');
     // nome lasciato com'era (o svuotato) e mai scelto da te: resta quello dell'account, che segue email e Google
@@ -448,25 +447,73 @@ function renderProfileEdit() {
     msg.classList.add('err');
     if (name && name.length < 2) { msg.textContent = 'Il nome utente deve avere almeno 2 caratteri.'; $('#pf-name').focus(); return; }
     if (tag !== (DB.tag || '') && !/^[A-Z0-9]{3,5}$/.test(tag)) { msg.textContent = 'Il tag va da 3 a 5 lettere o numeri, per esempio ADMIN o 2077.'; $('#pf-tag').focus(); return; }
+    const buttons = $$('#profile-form button');
+    const busy = (on, text) => { buttons.forEach(b => (b.disabled = on)); if (text) { msg.classList.remove('err'); msg.innerHTML = `<span class="cur">${text}</span>`; } };
+    const fail = (err, focus) => { busy(false); msg.classList.add('err'); msg.textContent = err.message; focus?.focus(); };
     if (tag !== (DB.tag || '')) {
-      const buttons = $$('#profile-form button');
-      buttons.forEach(b => (b.disabled = true));
-      msg.classList.remove('err'); msg.innerHTML = '<span class="cur">controllo che il tag sia libero</span>';
+      busy(true, 'controllo che il tag sia libero');
       try { await Sync.claimTag(tag); DB.tag = tag; }
-      catch (err) { msg.classList.add('err'); msg.textContent = err.message; buttons.forEach(b => (b.disabled = false)); $('#pf-tag').focus(); return; }
+      catch (err) { fail(err, $('#pf-tag')); return; }
     }
-    DB.settings.profile = { name, bio, avatar };
+    // immagini nuove: in Storage, nel profilo resta l'indirizzo
+    let av = avatar, bImg = banner === 'foto' ? bannerImg : null;
+    try {
+      if (av?.startsWith('data:')) { busy(true, "salvo l'immagine"); av = await Sync.uploadImage('avatar', await toBlob(av)); }
+      if (bImg?.startsWith('data:')) { busy(true, 'salvo lo sfondo'); bImg = await Sync.uploadImage('banner', await toBlob(bImg)); }
+    } catch (err) { fail(err); return; }
+    const old = [pr.avatar, pr.bannerImg].filter(u => u && u !== av && u !== bImg);
+    DB.settings.profile = { name, bio, avatar: av, banner: bImg ? 'foto' : (banner === 'foto' ? 'vetro' : banner), bannerImg: bImg };
     settingsTouched(); save();
+    Sync.removeImages?.(old);
     drawAccountButton();
     toast('Profilo salvato');
     backToProfile();
   });
 }
 
-/* ---------------- Ritaglio dell'immagine del profilo ----------------
-   Dopo la scelta del file si apre un pannello: l'immagine riempie un quadrato, si sposta trascinando (dito o mouse,
-   anche con le frecce), si ingrandisce col cursore, con la rotellina o con due dita. Si salva solo il quadrato
-   visibile, 800 px JPEG (circa 100-150 KB, online con il profilo: nitida anche aperta a tutto schermo sul telefono). */
+// pannello degli sfondi: quelli pronti in miniatura e "Una tua foto"; la scelta si vede subito nell'intestazione
+function openBannerPicker(from, head, cur, pick) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'lst-dlg bn-dlg';
+  dlg.setAttribute('aria-labelledby', 'bn-h');
+  const tile = (id, name, img) => `<button type="button" class="bn-tile" data-id="${id}" aria-pressed="${cur.banner === id}">
+      <span class="bn-prev">${bannerBg(id, img)}</span><span>${name}</span></button>`;
+  dlg.innerHTML = `
+    <form class="dl-in glass" method="dialog">
+      <div class="dl-head"><h2 id="bn-h">Sfondo dell'intestazione</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
+      <div class="bn-grid">
+        ${BANNERS.map(b => tile(b.id, b.name)).join('')}
+        ${cur.bannerImg ? tile('foto', 'La tua foto', cur.bannerImg) : ''}
+        <label class="bn-tile bn-up" for="bn-file"><span class="bn-prev">${ICON.camera}</span><span>${cur.bannerImg ? 'Un\'altra foto' : 'Una tua foto'}</span></label>
+        <input type="file" id="bn-file" accept="image/*" hidden>
+      </div>
+      <p class="dl-t">Gli sfondi pronti prendono il colore di sistema. La foto si ritaglia con la forma che l'intestazione ha su questo schermo.</p>
+    </form>`;
+  document.body.append(dlg);
+  $$('.bn-tile[data-id]', dlg).forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.id; cur.banner = id;
+    pick(id, cur.bannerImg);
+    $$('.bn-tile[data-id]', dlg).forEach(x => x.setAttribute('aria-pressed', x === b));
+  }));
+  $('#bn-file', dlg).addEventListener('change', async e => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const r = head.getBoundingClientRect();
+    dlg.close();
+    try {
+      const W = Math.min(1600, Math.round(r.width * 2)), H = Math.round(W * r.height / r.width);
+      const cut = await cropImage(f, from, { aspect: r.width / r.height, size: [W, H], title: 'Ritaglia lo sfondo' });
+      if (cut) pick('foto', cut);
+    } catch { toast('Non riesco a leggere questa immagine. Prova con un JPG o un PNG.'); }
+  });
+  dlg.addEventListener('close', () => { dlg.remove(); from?.isConnected && from.focus(); });
+  softDialog(dlg).showModal();
+}
+
+/* ---------------- Ritaglio delle immagini del profilo ----------------
+   Dopo la scelta del file si apre un pannello: l'immagine riempie il riquadro (mai deformata: al massimo tagliata),
+   si sposta trascinando (dito o mouse, anche con le frecce), si ingrandisce coi pulsanti, la rotellina o due dita.
+   Si salva solo la parte visibile, in JPEG. Immagine del profilo: quadrato da 800 px, con accanto il cerchio della testata.
+   Sfondo: la forma dell'intestazione su questo schermo (opts.aspect), fino a 1600 px di larghezza. */
 const AV_SIZE = 800, ZMAX = 4;
 function loadImage(file) {
   return new Promise((resolve, reject) => {
@@ -477,30 +524,34 @@ function loadImage(file) {
   });
 }
 // restituisce il data URL del ritaglio, o null se si annulla
-async function cropAvatar(file, from) {
+async function cropImage(file, from, opts = {}) {
   const { img, url } = await loadImage(file);
   const w = img.naturalWidth, h = img.naturalHeight;
   if (!w || !h) { URL.revokeObjectURL(url); throw new Error('immagine'); }
+  const A = opts.aspect || 1, banner = !!opts.aspect;
+  const [OW, OH] = opts.size || [AV_SIZE, AV_SIZE];
   const dlg = document.createElement('dialog');
-  dlg.className = 'lst-dlg crop-dlg';
+  dlg.className = `lst-dlg crop-dlg ${banner ? 'wide' : ''}`;
   dlg.setAttribute('aria-labelledby', 'crop-h');
-  dlg.innerHTML = `
-    <form class="dl-in glass" method="dialog">
-      <div class="dl-head"><h2 id="crop-h">Ritaglia l'immagine</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
-      <p class="dl-t">Trascina l'immagine per scegliere la parte da mostrare. Con <b>+</b> e <b>−</b> la ingrandisci o la rimpicciolisci.</p>
-      <div class="crop-body">
-        <figure class="crop-fig">
-          <div class="crop-stage" tabindex="0" role="img" aria-label="Ritaglio dell'immagine: trascina o usa le frecce per spostarla">
+  const stageHTML = `<div class="crop-stage" tabindex="0" role="img" aria-label="Ritaglio dell'immagine: trascina o usa le frecce per spostarla" style="aspect-ratio:${A}${banner ? `;width:min(100%, calc(55vh * ${A}))` : ''}">
             <img src="${url}" alt="" draggable="false">
             <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-          </div>
+          </div>`;
+  dlg.innerHTML = `
+    <form class="dl-in glass" method="dialog">
+      <div class="dl-head"><h2 id="crop-h">${opts.title || "Ritaglia l'immagine"}</h2><button class="btn ghost dl-x" value="x" aria-label="Chiudi">${ICON.close}</button></div>
+      <p class="dl-t">Trascina l'immagine per scegliere la parte da mostrare. Con <b>+</b> e <b>−</b> la ingrandisci o la rimpicciolisci.</p>
+      ${banner ? `<div class="crop-body solo"><figure class="crop-fig">${stageHTML}<figcaption>Così si vede su questo schermo</figcaption></figure></div>` : `
+      <div class="crop-body">
+        <figure class="crop-fig">
+          ${stageHTML}
           <figcaption>Nel profilo</figcaption>
         </figure>
         <figure class="crop-fig" aria-hidden="true">
           <span class="crop-prev round"><img src="${url}" alt=""></span>
           <figcaption>In alto</figcaption>
         </figure>
-      </div>
+      </div>`}
           <div class="crop-zoom" role="group" aria-label="Zoom">
             <button type="button" class="crop-zb" id="crop-out" aria-label="Rimpicciolisci">${ICON.minus}</button>
             <input type="range" id="crop-z" min="1" max="${ZMAX}" step="0.01" value="1" aria-label="Zoom" aria-describedby="crop-zv">
@@ -515,28 +566,28 @@ async function cropAvatar(file, from) {
   document.body.append(dlg);
   const stage = $('.crop-stage', dlg), pic = $('img', stage), zIn = $('#crop-z', dlg), zOut = $('#crop-zv', dlg);
   const prevs = $$('.crop-prev img', dlg);
-  let S = 0, base = 1, z = 1, x = 0, y = 0;
+  let SW = 0, SH = 0, base = 1, z = 1, x = 0, y = 0;
   const scale = () => base * z;
   const draw = () => {
     const W = w * scale(), H = h * scale();
-    x = Math.min(0, Math.max(S - W, x)); y = Math.min(0, Math.max(S - H, y)); // il quadrato resta sempre pieno
+    x = Math.min(0, Math.max(SW - W, x)); y = Math.min(0, Math.max(SH - H, y)); // il riquadro resta sempre pieno
     pic.style.width = `${W}px`; pic.style.height = `${H}px`;
     pic.style.transform = `translate(${x}px, ${y}px)`;
     zIn.value = z; zIn.style.setProperty('--p', `${((z - 1) / (ZMAX - 1)) * 100}%`);
     zOut.textContent = `${z.toFixed(1).replace('.', ',').replace(',0', '')}×`;
     $('#crop-out', dlg).disabled = z <= 1; $('#crop-in', dlg).disabled = z >= ZMAX;
     // anteprime: stesso ritaglio in proporzione, qualunque sia la loro grandezza
-    for (const im of prevs) Object.assign(im.style, { width: `${W / S * 100}%`, height: `${H / S * 100}%`, left: `${x / S * 100}%`, top: `${y / S * 100}%` });
+    for (const im of prevs) Object.assign(im.style, { width: `${W / SW * 100}%`, height: `${H / SH * 100}%`, left: `${x / SW * 100}%`, top: `${y / SH * 100}%` });
   };
-  // ingrandisce tenendo fermo il punto (px, py) del quadrato
-  const zoomTo = (nz, px = S / 2, py = S / 2) => {
+  // ingrandisce tenendo fermo il punto (px, py) del riquadro
+  const zoomTo = (nz, px = SW / 2, py = SH / 2) => {
     nz = Math.min(ZMAX, Math.max(1, nz));
     const k = nz / z; x = px - (px - x) * k; y = py - (py - y) * k; z = nz; draw();
   };
   const fit = () => {
-    const old = S; S = stage.clientWidth; if (!S) return;
-    base = S / Math.min(w, h);
-    if (!old) { x = (S - w * base) / 2; y = (S - h * base) / 2; } else { x *= S / old; y *= S / old; }
+    const old = SW; SW = stage.clientWidth; SH = stage.clientHeight; if (!SW || !SH) return;
+    base = Math.max(SW / w, SH / h); // riempie il riquadro: l'immagine si taglia, non si deforma
+    if (!old) { x = (SW - w * base) / 2; y = (SH - h * base) / 2; } else { x *= SW / old; y *= SW / old; }
     draw();
   };
   // trascinamento con un dito o col mouse, ingrandimento con due dita
@@ -570,11 +621,11 @@ async function cropAvatar(file, from) {
   return new Promise(resolve => {
     let result = null;
     $('#crop-ok', dlg).addEventListener('click', () => {
-      const c = document.createElement('canvas'); c.width = c.height = AV_SIZE;
+      const c = document.createElement('canvas'); c.width = OW; c.height = OH;
       const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
       const k = scale();
-      g.drawImage(img, -x / k, -y / k, S / k, S / k, 0, 0, AV_SIZE, AV_SIZE);
-      result = c.toDataURL('image/jpeg', 0.82);
+      g.drawImage(img, -x / k, -y / k, SW / k, SH / k, 0, 0, OW, OH);
+      result = c.toDataURL('image/jpeg', banner ? 0.8 : 0.82);
       dlg.close();
     });
     dlg.addEventListener('close', () => { ro.disconnect(); URL.revokeObjectURL(url); dlg.remove(); from?.isConnected && from.focus(); resolve(result); });

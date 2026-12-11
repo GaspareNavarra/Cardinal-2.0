@@ -7,7 +7,8 @@ export const NEWS = [
   {
     v: '1.5', date: '2026-12-11',
     items: [
-      ['Profilo rinnovato', "In alto chi sei, poi le statistiche con i grafici (lettura, serie, crescita della libreria), poi gli obiettivi e in fondo l'account. L'immagine del profilo si apre a tutto schermo con un tocco e, quando la cambi, scegli tu quale parte mostrare spostandola e ingrandendola. La modifica ha una pagina tutta sua, con i dati già scritti: si può cambiare anche una cosa sola, e il nome non va più a capo lettera per lettera."],
+      ['Sistema in ordine', "Le impostazioni sono divise in Personalizza, Dati, Account e Cardinal, e le schede si dispongono in colonne quante ne stanno sullo schermo. L'account (accesso, Google, uscita ed eliminazione) ora sta qui: il profilo parla solo di te come lettore. Il tasto Salva ora non c'è più, perché la libreria si salva online da sola."],
+      ['Profilo rinnovato', "In alto chi sei, poi le statistiche con i grafici (lettura, serie, crescita della libreria), poi gli obiettivi. L'immagine del profilo si apre a tutto schermo con un tocco e, quando la cambi, scegli tu quale parte mostrare spostandola e ingrandendola. Per modificarlo tocchi Modifica profilo e scrivi direttamente nell'intestazione, con le icone per cambiare l'immagine e lo sfondo: sei sfondi pronti nel colore di sistema o una tua foto, ritagliata come preferisci. Si può cambiare anche una cosa sola, e il nome non va più a capo lettera per lettera."],
     ],
   },
   {

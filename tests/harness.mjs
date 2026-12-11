@@ -64,6 +64,12 @@ const SUPABASE = `export function createClient() {
     from(t) { return { select: () => { const p = empty(); if (t === 'user_tags') { const tag = localStorage.getItem('fake-tag'); p.maybeSingle = () => Promise.resolve({ data: tag ? { tag } : null, error: null }); p.eq = () => p; } return p; },
       upsert: async row => { if (t !== 'user_tags') return { error: null }; if (row?.tag === 'PRESO') return { error: { code: '23505', message: 'duplicate key' } }; localStorage.setItem('fake-tag', row.tag); return { error: null }; }, insert: async row => { if (t === 'user_tags') localStorage.setItem('fake-tag', row.tag); return { error: null }; }, delete() { return { eq: async () => ({ error: null }) }; } }; },
     rpc: async () => ({ data: null, error: null }),
+    // Storage: il file caricato diventa un data URL (l'indirizzo "pubblico"); window.__uploads tiene i percorsi
+    storage: { from: () => ({
+      upload: async (path, blob) => { const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+        (window.__files ||= {})[path] = url; (window.__uploads ||= []).push(path); return { data: { path }, error: null }; },
+      getPublicUrl: path => ({ data: { publicUrl: (window.__files || {})[path] } }),
+      remove: async () => ({ error: null }), list: async () => ({ data: [], error: null }) }) },
   };
 }`;
 
