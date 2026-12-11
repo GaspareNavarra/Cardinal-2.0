@@ -76,7 +76,7 @@ export function route() {
   else if (a === 'novita') renderNews();
   else if (a === 'accesso') renderAuth();
   else if (a === 'benvenuto') renderWelcome();
-  else if (a === 'profilo') renderProfile();
+  else if (a === 'profilo') renderProfile(b);
   else if (a === 's') renderShared(b);
   else renderLibrary();
   document.body.classList.toggle('auth-page', bare);

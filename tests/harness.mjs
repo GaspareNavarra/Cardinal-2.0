@@ -59,7 +59,10 @@ const SUPABASE = `export function createClient() {
       refreshSession: async () => { session = { user: user() }; return { data: { session } }; },
       signOut: async () => { localStorage.removeItem('fake-uid'); session = null; cb('SIGNED_OUT', null); return {}; },
     },
-    from() { return { select: empty, upsert: async () => ({ error: null }), insert: async () => ({ error: null }), delete() { return { eq: async () => ({ error: null }) }; } }; },
+    // il tag PRESO è già di un altro account (vincolo unique su user_tags)
+    // il tag si ricorda come su Supabase (localStorage 'fake-tag')
+    from(t) { return { select: () => { const p = empty(); if (t === 'user_tags') { const tag = localStorage.getItem('fake-tag'); p.maybeSingle = () => Promise.resolve({ data: tag ? { tag } : null, error: null }); p.eq = () => p; } return p; },
+      upsert: async row => { if (t !== 'user_tags') return { error: null }; if (row?.tag === 'PRESO') return { error: { code: '23505', message: 'duplicate key' } }; localStorage.setItem('fake-tag', row.tag); return { error: null }; }, insert: async row => { if (t === 'user_tags') localStorage.setItem('fake-tag', row.tag); return { error: null }; }, delete() { return { eq: async () => ({ error: null }) }; } }; },
     rpc: async () => ({ data: null, error: null }),
   };
 }`;

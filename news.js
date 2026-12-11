@@ -5,6 +5,12 @@
 // Testi brevi, rivolti a chi usa l'app: cosa può fare ora, non come è fatto.
 export const NEWS = [
   {
+    v: '1.5', date: '2026-12-11',
+    items: [
+      ['Profilo rinnovato', "In alto chi sei, poi le statistiche con i grafici (lettura, serie, crescita della libreria), poi gli obiettivi e in fondo l'account. L'immagine del profilo si apre a tutto schermo con un tocco e, quando la cambi, scegli tu quale parte mostrare spostandola e ingrandendola. La modifica ha una pagina tutta sua, con i dati già scritti: si può cambiare anche una cosa sola, e il nome non va più a capo lettera per lettera."],
+    ],
+  },
+  {
     v: '1.4', date: '2026-12-10',
     items: [
       ['Da comprare', "Nelle Liste c'è «Da comprare»: i volumi che si vogliono prendere, con il prezzo e il totale da spendere. Toccando un volume preso, entra in libreria ed esce dalla lista."],

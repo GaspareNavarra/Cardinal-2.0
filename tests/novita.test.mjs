@@ -41,7 +41,7 @@ export default {
     t.check('nessun pannello', !shown);
   },
   'pannello lungo su telefono basso: sfuma dove c\'è altro, niente barra': async t => {
-    const { p, shown } = await open(t, '0.1', { height: 600 });
+    const { p, shown } = await open(t, NEWS.at(-1).v, { height: 600 }); // dalla prima versione: tutti i blocchi dopo, pannello lungo
     t.check('pannello aperto', shown);
     if (!shown) return;
     await t.wait(700);

@@ -829,8 +829,46 @@ svg.g-logo { width: 18px; height: 18px; flex: none; stroke: none; }
 /* ============================================================
    PROFILO
    ============================================================ */
-.prof { display: grid; gap: 28px; margin-top: 18px; max-width: 1000px; }
-.prof-head { display: grid; grid-template-columns: 150px 1fr; gap: clamp(18px, 4vw, 36px); align-items: center; }
+/* profilo, dall'alto: chi sei, statistiche, obiettivi, account */
+.prof { display: grid; gap: clamp(28px, 4vw, 44px); margin-top: 18px; }
+.prof > * { min-width: 0; }
+.prof-head { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: clamp(18px, 4vw, 40px); align-items: center; }
+.prof-head.glass { padding: clamp(18px, 3vw, 32px); }
+.prof-av-btn { display: block; padding: 0; border: 0; background: none; color: inherit; cursor: zoom-in; border-radius: 4px; }
+.prof-av-btn .prof-av { transition: transform .45s cubic-bezier(.33, .1, .25, 1); }
+.prof-av-btn:hover .prof-av, .prof-av-btn:focus-visible .prof-av { transform: scale(1.03); }
+.prof-av-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.prof-id .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.av-view .cv-big img { width: min(86vw, 62vh, 520px); aspect-ratio: 1; object-fit: cover; }
+.av-view .cv-big figcaption span { color: var(--accent); }
+/* ritaglio dell'immagine del profilo: quadrato con gli angoli come la cornice del profilo */
+.crop-stage { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 3px; background: var(--void);
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 0 0 1px var(--edge); }
+.crop-stage.grab { cursor: grabbing; }
+.crop-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.crop-stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.crop-stage .corner { z-index: 1; width: 16px; height: 16px; margin: 6px; }
+.crop-dlg { width: min(560px, calc(100vw - 24px)); }
+.crop-dlg .dl-t b { color: var(--ink); font-family: var(--f-mono); }
+/* il quadrato (si sposta lì) e il tondo accanto, grandi uguali: si vedono insieme anche su telefono */
+.crop-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 3vw, 22px); }
+.crop-fig { margin: 0; display: grid; gap: 8px; justify-items: center; min-width: 0; }
+.crop-fig figcaption { font-size: var(--t-xs); color: var(--dim); }
+.crop-prev { position: relative; display: block; overflow: hidden; background: var(--void); }
+.crop-prev img { position: absolute; max-width: none; }
+.crop-prev.round { width: 100%; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--accent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 28%, transparent); }
+/* zoom: − cursore + e il valore, così si capisce a cosa serve */
+.crop-zoom { display: flex; align-items: center; gap: 8px; }
+.crop-zoom input { flex: 1; min-width: 0; }
+.crop-zb { display: grid; place-items: center; width: 40px; height: 40px; flex: none; padding: 0; border-radius: 50%;
+  border: 1px solid var(--edge); background: rgba(231, 229, 247, .04); color: var(--ink); cursor: pointer; }
+.crop-zb svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.crop-zb:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.crop-zb:disabled { opacity: .35; cursor: default; }
+.crop-act .btn { flex: 1; }
+.crop-zv { min-width: 3ch; text-align: right; color: var(--dim); font-size: var(--t-sm); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .prof-av { width: 150px; margin: 0; padding: 8px; }
 .prof-av::after { inset: 8px; }
 .prof-av img, .av-initial {
@@ -840,22 +878,37 @@ svg.g-logo { width: 18px; height: 18px; flex: none; stroke: none; }
   box-shadow: 0 0 0 1px var(--edge), 0 18px 50px -20px var(--glow);
 }
 .prof-id { min-width: 0; }
-.prof-name { margin: 0; font-size: clamp(1.9rem, 4.5vw, 2.8rem); line-height: 1.05; font-weight: 600; overflow-wrap: anywhere; }
-.prof-tag { color: var(--accent); font-size: .5em; font-weight: 500; margin-left: .35em; }
+/* il nome va a capo solo tra le parole (prima si spezzava lettera per lettera); il tag resta intero */
+.prof-name { margin: 0; font-size: clamp(1.8rem, 4.5vw, 3rem); line-height: 1.08; font-weight: 600; overflow-wrap: break-word; }
+.prof-tag { color: var(--accent); font-size: .5em; font-weight: 500; white-space: nowrap; display: inline-block; }
 .prof-bio { margin: 10px 0 16px; max-width: 60ch; white-space: pre-line; color: color-mix(in srgb, var(--ink) 85%, var(--dim)); }
 .prof-bio.is-empty { color: var(--faint); }
-.prof-stats { margin: 0; }
+.prof-stats { margin: 0 0 14px; }
 .sec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-bottom: 14px; }
 .sec-head .sub { margin: 0; }
 
 /* modifica */
-.prof-form { padding: 22px; align-items: start; }
+/* pagina di modifica del profilo, come sui social: tutto centrato, immagine in alto, sotto nome e tag affiancati, poi la descrizione */
+.prof-edit { width: min(100%, 600px); margin-inline: auto; gap: 18px; }
+.pe-top { display: grid; gap: 4px; justify-items: center; text-align: center; position: relative; }
+.pe-top .back { justify-self: start; margin: 0 0 0 -10px; }
+.prof-form { padding: clamp(20px, 4vw, 32px); display: grid; gap: 22px; justify-items: center; }
+.prof-form .av-pick { justify-items: center; }
+.prof-form .av-pick > div { display: grid; justify-items: center; }
+.prof-form .prof-av { width: clamp(140px, 36vw, 180px); }
+.prof-form .prof-fields { width: 100%; }
+.prof-form .name-tag { grid-template-columns: minmax(0, 1fr) 150px; }
+.prof-form .tag-in { max-width: none; }
+.prof-fields .hint { margin: -4px 0 0; font-size: var(--t-xs); color: var(--faint); }
+.prof-form .row { justify-content: center; }
+@media (max-width: 560px) { .prof-form .name-tag { grid-template-columns: minmax(0, 1fr) 118px; } }
 .av-pick { display: grid; gap: 8px; justify-items: start; }
+.av-pick .btn[hidden] { display: none; }
 .prof-fields { display: grid; gap: 14px; min-width: 0; }
 .prof-fields label { display: grid; gap: 6px; font-size: var(--t-xs); color: var(--dim); }
 .prof-fields .field { color: var(--ink); font-size: var(--t-md); width: 100%; }
 .name-tag { display: grid; grid-template-columns: 1fr 130px; gap: 12px; }
-.tag-in { display: flex; align-items: center; gap: 6px; }
+.tag-in { display: flex; align-items: center; gap: 6px; max-width: 220px; }
 .tag-in > span { color: var(--accent); font-family: var(--f-mono); font-size: var(--t-md); }
 textarea.field { height: auto; padding: 10px 12px; resize: vertical; line-height: 1.5; font-family: var(--f-ui); }
 .pf-count { justify-self: end; color: var(--faint); }
@@ -901,7 +954,9 @@ textarea.field { height: auto; padding: 10px 12px; resize: vertical; line-height
 @keyframes badge-in { from { transform: rotate(-135deg) scale(.3); opacity: 0; } }
 
 /* account */
-.acct-card { padding: 22px; display: grid; gap: 12px; justify-items: start; }
+.acct-card { padding: 22px; display: grid; gap: 18px; }
+.acct-main { display: grid; gap: 12px; justify-items: start; align-content: start; }
+.acct-main .h-sub, .acct-card .methods .h-sub { margin: 0; font-size: var(--t-md); font-weight: 600; }
 .acct-card p { margin: 0; }
 .acct-card b { color: var(--accent); font-weight: 600; }
 .acct-card .status { margin: 0; }
@@ -1049,21 +1104,17 @@ main:focus, main:focus-visible { outline: none; }
   .vt { height: 74px; }
 }
 
-/* profilo: chi sei a sinistra, obiettivi a destra */
+/* profilo su schermo largo: una colonna a tutta larghezza; numeri in fila, grafici affiancati, account in tre blocchi */
+@media (min-width: 900px) {
+  .prof-head { grid-template-columns: 180px minmax(0, 1fr); }
+  .prof-head .prof-av { width: 180px; }
+  .prof-stats { grid-template-columns: repeat(6, 1fr); }
+  .st-half { grid-column: span 2; }
+  .acct-card { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 0; padding: 0; }
+  .acct-card > * { padding: 22px; height: 100%; }
+  .acct-card > .methods { border-top: 0; border-left: 1px solid var(--edge-soft); }
+}
 @media (min-width: 1280px) {
-  .prof {
-    max-width: none; align-items: start; column-gap: clamp(28px, 3vw, 64px);
-    grid-template-columns: clamp(340px, 26vw, 480px) minmax(0, 1fr);
-    grid-template-areas: "head achv" "stats achv" "num achv" "acct achv";
-    grid-template-rows: auto auto auto 1fr;
-  }
-  .prof > .prof-head { grid-area: head; }
-  .prof > .prof-stats { grid-area: stats; grid-template-columns: repeat(3, 1fr); }
-  .prof > .prof-achv { grid-area: achv; }
-  .prof > .prof-num { grid-area: num; }
-  .prof-num .st-grid { grid-template-columns: 1fr; }
-  .prof > .acct-card { grid-area: acct; }
-  .prof > .prof-form { grid-template-columns: 1fr; }
   .achv-grid { grid-template-columns: repeat(auto-fill, minmax(clamp(240px, 15vw, 300px), 1fr)); }
 }
 
@@ -1634,7 +1685,38 @@ img.img-wait { opacity: 0 !important; }
 }
 
 /* ---------------- Statistiche del profilo ---------------- */
-.st-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.st-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); grid-auto-flow: dense; }
+/* anello della lettura */
+.st-read { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.st-ring { position: relative; width: 128px; aspect-ratio: 1; flex: none; }
+.st-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.st-ring circle { fill: none; stroke-width: 9; }
+.st-ring-bg { stroke: rgba(231, 229, 247, .08); }
+.st-ring-fg { stroke: var(--accent); stroke-linecap: round; }
+.st-ring .st-hero { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 2px; }
+.st-ring .st-hero b { font-size: 1.9rem; font-weight: 500; line-height: 1; color: var(--ink); }
+.st-ring .st-hero small { color: var(--dim); font-size: var(--t-xs); }
+.st-legend { margin: 0; display: grid; gap: 10px; }
+.st-legend dt { font-size: var(--t-xs); color: var(--dim); display: flex; align-items: center; gap: 6px; }
+.st-legend dd { margin: 2px 0 0; font-size: var(--t-md); }
+.st-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--accent); flex: none; }
+.st-sw.p2, .st-split .p2 { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.st-sw.p3, .st-split .p3 { background: rgba(231, 229, 247, .14); }
+/* barra divisa delle serie */
+.st-split { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; }
+.st-split i { display: block; min-width: 4px; background: var(--accent); }
+.st-dl dt { display: flex; align-items: center; gap: 6px; }
+/* crescita: linea e area */
+.st-line { position: relative; height: 150px; margin: 4px 34px 0 26px; border-bottom: 1px solid var(--edge-soft); }
+.st-line svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.st-area { fill: color-mix(in srgb, var(--accent) 16%, transparent); }
+.st-stroke { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.st-dot { position: absolute; left: 100%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.st-lv { position: absolute; transform: translateY(-50%); font-size: var(--t-xs); color: var(--dim); }
+.st-lv.end { left: calc(100% + 10px); color: var(--ink); }
+.st-lv.start { right: calc(100% + 6px); }
+.st-axis { list-style: none; margin: 6px 34px 0 26px; padding: 0; display: flex; justify-content: space-between; font-size: var(--t-xs); color: var(--faint); }
+@media (max-width: 560px) { .st-axis li:nth-child(even) { visibility: hidden; } }
 .st-card { padding: 16px 18px; display: grid; gap: 12px; align-content: start; min-width: 0; }
 .st-card .h-sub { margin: 0; }
 .st-wide { grid-column: 1 / -1; }
