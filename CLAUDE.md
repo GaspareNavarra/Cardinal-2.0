@@ -155,8 +155,12 @@ ES module caricati dal browser così come sono, senza build. `core` costanti e u
   - La fonte è il server: `DB.shares` (`'missing' | 'library' | 'list:<id>'` → token) si rifà a ogni sincronizzazione (`syncShares`, passo 5, solo se le liste si sono sincronizzate). La copia si ricarica quando cambia la sua impronta (`DB.shareSig`). Il link di una lista eliminata si cancella dopo 60 s (tempo per "Annulla").
   - Pagina `#/s/<token>` (`renderShared`, in `GUEST`): senza account niente testata e menu, intestazione come il benvenuto e invito a creare un account; da dentro resta il menu e le serie aprono la scheda. Libreria con gli stessi scaffali (`spinesHTML`/`runStyle`), mancanti e liste come righe; Copia e Invia anche lì (Invia manda l'indirizzo della pagina).
 
-## Idee non ancora fatte
-- Wishlist dei volumi da comprare / prezzi.
+## Prove automatiche (tests/)
+- L'app vera in Chrome headless (puppeteer-core), con Supabase, AniList e immagini finti in `harness.mjs`: niente rete, risultati sempre uguali. È l'unico posto con npm; l'app resta senza build. `tests/` non va online (`.vercelignore`).
+- Una volta: `cd tests && npm install`. Poi `npm test` (tutte, ~2 minuti) o `node run.mjs <parola>` (solo quelle col nome che la contiene). Chrome si trova da solo, altrimenti variabile `CHROME`.
+- Un file `*.test.mjs` per zona (avvio, cerca, libreria, liste, movimento, novita, profilo, unita), ognuno esporta `{ 'nome': async t => … }`: `t.open({ seed, signedIn, news, settings, width, height })` apre l'app con un profilo pulito, `t.check(nome, condizione, dettaglio)` controlla. Fallisce anche per qualsiasi errore JavaScript della pagina.
+- Per toccare un pulsante usa `tap(p, selettore)`: lo porta al centro, altrimenti testata e menu fissi lo coprono. I prezzi hanno lo spazio che non va a capo: confronta con `plain()`.
+- **Lanciale prima di ogni commit** e, se cambi un comportamento coperto, aggiorna la prova insieme al codice. Il seme delle novità si legge da `news.js` da solo.
 
 ## Mail (SMTP)
 - Supabase manda le mail tramite **Brevo** (SMTP `smtp-relay.brevo.com:587`, mittente "Cardinal" con la Gmail dedicata al servizio; la chiave sta solo su Supabase). Su Brevo il blocco degli IP sconosciuti va tenuto **spento** (altrimenti `525 5.7.1 Unauthorized IP address`: gli IP di Supabase cambiano).
