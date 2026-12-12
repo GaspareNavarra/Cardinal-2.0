@@ -13,6 +13,36 @@ export default {
     await go('#/profilo'); await wait(1000);
     t.check('le pagine private rimandano fuori', ['#/benvenuto', '#/accesso'].includes(await p.evaluate(() => location.hash)));
   },
+  "benvenuto: lo scaffale d'esempio si tocca": async t => {
+    const { p, go } = await t.open({ signedIn: false, width: 1440, height: 900 });
+    await go('#/benvenuto'); await t.wait(1800);
+    { const n = await p.$$eval('#wl-shelves .run', r => r.length), w = await p.$eval('.wl-demo', e => e.clientWidth); t.check('quattro serie su un portatile', n === 4, { n, w }); }
+    const spy = '#wl-shelves .run[data-k="1"]';
+    t.check('Spy x Family a 12 su 13', (await p.$eval(`${spy} .tag-n`, e => e.textContent)) === '12/13');
+    t.check('il volume che manca pulsa', !!(await p.$(`${spy} .spine:nth-child(13) .wl-ping`)));
+    await p.click(`${spy} .spine:nth-child(13)`); await t.wait(300);
+    t.check("segnato: 13 su 13 con l'oro", (await p.$eval(`${spy} .tag-n`, e => e.textContent)) === '13/13' && !!(await p.$(`${spy} .medal.au`)));
+    t.check('statistiche aggiornate', (await p.$eval('#wl-stats', e => e.textContent)).includes('1 oro'));
+    await p.click('[data-wm="read"]'); await t.wait(200);
+    await p.click(`${spy} .spine:nth-child(7)`); await t.wait(300);
+    t.check('letto il 7', (await p.$eval(`${spy} .spine:nth-child(7)`, e => e.classList.contains('read'))));
+    await p.click('.wl-sw[data-hex="#5CE1E6"]'); await t.wait(100);
+    t.check('colore provato', (await p.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))) === '#5CE1E6');
+    await p.click('#wl-reset'); await t.wait(200);
+    t.check('ricomincia', (await p.$eval(`${spy} .tag-n`, e => e.textContent)) === '12/13');
+    await p.$eval('.wl-card', e => e.scrollIntoView({ block: 'center' })); await t.wait(1500);
+    const c = await p.$eval('.wl-card', e => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await p.mouse.move(c.x, c.y); await p.mouse.move(c.x + 20, c.y + 10, { steps: 5 }); await t.wait(500);
+    t.check('la scheda resta visibile sotto il mouse', (await p.$eval('.wl-card', e => getComputedStyle(e).opacity)) === '1');
+    await p.evaluate(() => { location.hash = '#/accesso'; }); await t.wait(900);
+    t.check('uscendo torna il colore di prima', (await p.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))) === '#9D8CFF');
+  },
+  'benvenuto: sul telefono tre serie, niente pagina larga': async t => {
+    const { p, go } = await t.open({ signedIn: false });
+    await go('#/benvenuto'); await t.wait(1800);
+    t.check('tre serie', (await p.$$('#wl-shelves .run')).length === 3);
+    t.check('niente scorrimento di lato', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+  },
   'con account: libreria con le serie': async t => {
     const { p, go } = await t.open({ seed: SEED });
     await go('#/'); await t.wait(1800);

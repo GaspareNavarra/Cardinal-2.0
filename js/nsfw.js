@@ -86,7 +86,7 @@ function setNsfw(on) {
   // colore, numeri e gettone: cambiare l'accento ricalcola lo stile di tutta la pagina (centinaia di dorsi),
   // quindi nei cambi di pagina si fa dopo aver tolto il contenuto vecchio (softSwap), non subito
   const look = () => { document.documentElement.classList.toggle('nsfw', on); applySettings(); updateTopStat(); drawNsfwExit(); };
-  if (on) alarm();
+  if (on) { alarm(); stamp(); }
   toast(on ? 'Modalità +18 attiva' : 'Modalità normale');
   // si resta dove si è e la pagina si ridisegna per la modalità nuova (Cerca si svuota); solo la scheda di una serie +18,
   // uscendo, si chiude tornando alla pagina di prima
@@ -122,7 +122,7 @@ async function softSwap(run) {
   loader.remove();
 }
 
-// l'allarme: lo schermo lo sfondo si accende di rosso come un neon, due impulsi lenti e si spegne piano (3,2 s, tenue, dietro a tutto); con "riduci movimento" cambia solo il colore
+// l'allarme: lo schermo lo sfondo si accende di rosso come un neon, tre impulsi lenti e si spegne piano (4,4 s, tenue, dietro a tutto); con "riduci movimento" cambia solo il colore
 function alarm() {
   const bd = $('.backdrop');
   if (!MOTION || !bd) return;
@@ -134,17 +134,63 @@ function alarm() {
   el.addEventListener('animationend', () => { el.remove(); bd.classList.remove('alarming'); });
 }
 
-// in modalità +18 in testata c'è il gettone "+18": segna la modalità e, toccato, la chiude
+/* Il divieto (idea dell'utente): entrando, al centro dello schermo compare un cartello rosso con "+18", il resto va in
+   ombra; dopo un attimo il cartello si rimpicciolisce e vola sul mini divieto della testata, l'ombra sparisce e l'app
+   torna usabile. Un tocco sull'ombra lo manda via subito. Solo transform e opacity; niente con "riduci movimento". */
+function stamp() {
+  if (!MOTION) return;
+  $('.n18-stamp')?.remove();
+  const ov = document.createElement('div');
+  ov.className = 'n18-stamp'; ov.setAttribute('aria-hidden', 'true');
+  ov.innerHTML = '<div class="n18-shade"></div><div class="n18-sign"><span>+18</span></div>';
+  document.body.append(ov);
+  const shade = ov.firstChild, sign = ov.lastChild;
+  shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: 'ease-out', fill: 'forwards' });
+  sign.animate([
+    { opacity: 0, transform: 'scale(1.7)' },
+    { opacity: 1, transform: 'scale(.94)', offset: .7 },
+    { opacity: 1, transform: 'scale(1)' },
+  ], { duration: 560, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'forwards' });
+  let gone = false;
+  const away = () => {
+    if (gone || !ov.isConnected) return;
+    gone = true; clearTimeout(timer);
+    ov.style.pointerEvents = 'none';
+    // il mini divieto c'è già (in Sistema e nella scheda subito, altrove appena la pagina si ridisegna): si misura adesso
+    const b = $('#nsfw-exit'), mini = b?.querySelector('.n18-sign'), r = sign.getBoundingClientRect();
+    let to = 'translateY(-30vh) scale(.1)';
+    if (b && mini) {
+      const t = mini.getBoundingClientRect();
+      to = `translate(${(t.left + t.width / 2 - (r.left + r.width / 2)).toFixed(1)}px, ${(t.top + t.height / 2 - (r.top + r.height / 2)).toFixed(1)}px) scale(${(t.height / r.height).toFixed(3)})`;
+      b.style.opacity = '0';
+    }
+    shade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 620, easing: 'ease-in-out', fill: 'forwards' });
+    sign.animate([{ opacity: 1, transform: 'none' }, { opacity: mini ? 1 : 0, transform: to }], { duration: 720, easing: 'cubic-bezier(.6, 0, .2, 1)', fill: 'forwards' })
+      .finished.catch(() => {}).then(() => {
+        ov.remove();
+        if (!mini) return;
+        b.style.opacity = '';
+        b.animate([{ transform: 'scale(1.4)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+      });
+  };
+  const timer = setTimeout(away, 1500);
+  ov.addEventListener('pointerdown', away);
+}
+
+// in modalità +18 in testata c'è il mini divieto "+18" (lo stesso cartello dell'ingresso, piccolo: idea dell'utente):
+// segna la modalità e, toccato, la chiude
 function drawNsfwExit() {
   let b = $('#nsfw-exit');
   if (!NSFW) { b?.remove(); return; }
   if (b) return;
   b = document.createElement('button');
-  b.type = 'button'; b.id = 'nsfw-exit'; b.className = 'nsfw-exit mono';
-  b.textContent = '+18';
+  b.type = 'button'; b.id = 'nsfw-exit'; b.className = 'nsfw-exit';
+  b.innerHTML = '<span class="n18-sign" aria-hidden="true"><span>+18</span></span>';
   b.title = 'Esci dalla modalità +18';
   b.setAttribute('aria-label', 'Modalità +18 attiva: tocca per uscire');
   b.addEventListener('click', () => setNsfw(false));
+  // durante il cartello dell'ingresso resta nascosto: compare quando il cartello ci atterra sopra (stamp)
+  if ($('.n18-stamp')) b.style.opacity = '0';
   $('.top-right')?.prepend(b);
 }
 

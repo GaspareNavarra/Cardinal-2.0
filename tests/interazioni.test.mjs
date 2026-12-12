@@ -33,6 +33,17 @@ export default {
     await tap(p, '#sz-add'); await t.wait(500);
     t.check('aggiunta dalla scheda pescata', Object.values((await db()).series).some(s => s.titleRomaji === name));
   },
+  'Sorprendimi: la serie pescata in +18 non resta in modalità normale': async t => {
+    const { p, go } = await t.open({ seed: SEED, settings: { nsfwOk: true } });
+    await go('#/cerca'); await t.wait(1800);
+    const r = await p.$eval('.top .brand', e => { const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+    await p.mouse.move(r.x, r.y); await p.mouse.down(); await t.wait(1700); await p.mouse.up(); await t.wait(3500);
+    await tap(p, '#sz-go'); await t.wait(2800);
+    t.check('in +18 la serie pescata', !!(await p.$('#dsc-surprise #sz-add, #dsc-surprise small')));
+    await p.click('#nsfw-exit'); await t.wait(1500);
+    const txt = await p.$eval('#dsc-surprise', e => e.textContent).catch(() => '');
+    t.check('tornati alla normale, di nuovo la domanda', txt.includes('Non sai cosa leggere?') && !(await p.$('#dsc-surprise small')), txt.replace(/\s+/g, ' '));
+  },
   'riordinare una lista trascinando o con le frecce': async t => {
     const { p, go, db } = await t.open({ seed: SEED });
     await go('#/liste'); await t.wait(1200);
@@ -84,5 +95,19 @@ export default {
     const m = await p.$('.medal:not(.mini)');
     if (m) { await p.$eval('.medal:not(.mini)', e => { e.scrollIntoView({ block: 'center' }); e.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await t.wait(50); }
     t.check('la medaglia gira', !!m && await p.$eval('.medal:not(.mini)', e => e.classList.contains('fx-spin')));
+  },
+  'modalità +18: il divieto compare al centro e vola sul gettone': async t => {
+    const { p, go } = await t.open({ width: 1440, height: 900, settings: { nsfwOk: true }, seed: SEED });
+    await go('#/'); await t.wait(1600);
+    const r = await p.$eval('.top .brand', e => { const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+    await p.mouse.move(r.x, r.y); await p.mouse.down(); await t.wait(1700); await p.mouse.up();
+    await t.wait(400);
+    t.check('cartello +18 al centro', await p.$eval('.n18-stamp .n18-sign', e => e.textContent === '+18').catch(() => false));
+    t.check('in testata ancora nascosto', (await p.$eval('#nsfw-exit', e => getComputedStyle(e).opacity).catch(() => '0')) === '0');
+    await t.wait(2600);
+    t.check('poi sparisce', !(await p.$('.n18-stamp')));
+    t.check('in testata il mini divieto', (await p.$eval('#nsfw-exit', e => getComputedStyle(e).opacity === '1' && !!e.querySelector('.n18-sign')).catch(() => false)));
+    await p.click('#nsfw-exit'); await t.wait(1200);
+    t.check('toccato, si esce dalla modalità', !(await p.$('#nsfw-exit')));
   },
 };

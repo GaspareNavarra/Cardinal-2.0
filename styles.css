@@ -1438,48 +1438,96 @@ main.kept { content-visibility: hidden; contain-intrinsic-size: auto 0px; paddin
 .cv-vars span { position: absolute; left: 0; right: 0; bottom: 0; font: 500 10px var(--f-mono); color: #fff; background: rgba(8,9,22,.75); text-transform: uppercase; }
 @media (prefers-reduced-motion: reduce) { .cv-view, .cv-big, .cv-it { transition: none; } }
 
-/* ---------- Benvenuto (#/benvenuto): la prima pagina di chi non ha un account ---------- */
+/* ---------- Benvenuto (#/benvenuto): la prima pagina di chi non ha un account ----------
+   Tutta la larghezza (fino ai 2400 px di main), misure fluide: su computer il primo schermo è pieno
+   (testo a sinistra, scaffale da toccare a destra), su telefono tutto in colonna. */
 .welcome {
-  display: grid; gap: clamp(36px, 6vw, 72px);
+  display: grid; gap: clamp(44px, 6vw, 110px);
   padding: calc(env(safe-area-inset-top, 0px) + 18px) 0 calc(var(--safe-b) + 24px);
-  max-width: 1280px; margin: 0 auto;
 }
 .wl-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .wl-top .gate-brand .brand-mark { width: 30px; height: 30px; }
 .wl-top .gate-brand .brand-word { font-size: var(--t-lg); }
 .wl-in { min-height: 38px; padding: 0 16px; }
-.wl-hero { display: grid; gap: clamp(28px, 4vw, 56px); align-items: center; }
-.wl-copy { display: grid; gap: 18px; justify-items: start; animation: gate-in .55s cubic-bezier(.2,.8,.2,1) both; }
-.wl-title { margin: 0; font-size: clamp(2.3rem, 4.2vw, 3.6rem); font-weight: 600; line-height: 1.04; letter-spacing: -.015em; text-wrap: balance; }
-.wl-lead { margin: 0; max-width: 46ch; font-size: var(--t-md); color: color-mix(in srgb, var(--ink) 85%, var(--dim)); text-wrap: pretty; }
+.wl-hero { display: grid; gap: clamp(28px, 4vw, 80px); align-items: center; }
+.wl-copy { container-type: inline-size; display: grid; gap: clamp(16px, 1.5vw, 28px); justify-items: start; animation: gate-in .55s cubic-bezier(.2,.8,.2,1) both; }
+.wl-title { margin: 0; font-size: clamp(2rem, 9.4cqi, 5.8rem); font-weight: 600; line-height: 1.02; letter-spacing: -.015em; }
+.wl-title span { white-space: nowrap; } /* "volume per volume." sempre su una riga: la misura segue la colonna (cqi) */
+.wl-lead { margin: 0; max-width: 46ch; font-size: clamp(var(--t-md), .8rem + .5vw, 1.55rem); color: color-mix(in srgb, var(--ink) 85%, var(--dim)); text-wrap: pretty; }
 .wl-cta { gap: 10px; margin-top: 6px; }
-.wl-cta .btn { min-height: 48px; padding: 0 22px; font-size: var(--t-md); }
-.wl-demo { padding: 20px 26px 0; border-radius: 6px; overflow: hidden; }
-.wl-shelves { pointer-events: none; }
-.wl-shelves .run { flex: 0 1 auto; }
-.wl-feats { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
-.wl-feats li { display: grid; align-content: start; gap: 10px; padding: 22px 20px; border-radius: 6px; }
-.wl-feats h2 { margin: 0; font-size: var(--t-md); font-weight: 600; }
-.wl-feats p { margin: 0; color: var(--dim); font-size: var(--t-sm); line-height: 1.55; }
+.wl-cta .btn { min-height: clamp(48px, 1.6rem + 1.4vw, 62px); padding: 0 clamp(22px, 1.6vw, 32px); font-size: clamp(var(--t-md), .85rem + .35vw, 1.3rem); }
+.wl-free { margin: 0; color: var(--faint); font-size: var(--t-sm); }
+
+/* lo scaffale d'esempio, da toccare */
+.wl-demo { position: relative; display: grid; gap: clamp(14px, 1.4vw, 24px); min-width: 0;
+  padding: clamp(18px, 2vw, 36px) clamp(18px, 2.4vw, 44px) clamp(14px, 1.6vw, 28px); border-radius: 6px; animation: gate-in .7s .1s cubic-bezier(.2,.8,.2,1) both; }
+.wl-dhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; }
+.wl-dt { margin: 0; font-size: clamp(var(--t-lg), 1rem + .4vw, 1.7rem); font-weight: 600; }
+.wl-stats { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 4px 0 0; color: var(--dim); font-size: var(--t-sm); }
+.wl-stats b { margin-right: 5px; color: var(--accent); font-weight: 500; }
+.wl-shelves { margin: 6px 10px 0; padding-bottom: 0; }
+.wl-shelves .run { flex: 1 0 auto; }
+.wl-shelves .spine { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wl-shelves .spine:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.wl-reading .spine.ghost { opacity: .4; }
+.wl-shelves .spine.wl-pop { animation: wl-pop .5s cubic-bezier(.2,.8,.2,1); }
+@keyframes wl-pop { from { transform: translateY(-26px); opacity: 0; } }
+/* il volume che manca a Spy x Family pulsa: un invito a toccarlo */
+.wl-ping { position: absolute; inset: 0; border-radius: 2px; pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 12px var(--accent); animation: wl-ping 1.6s ease-in-out infinite; }
+@keyframes wl-ping { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
+.wl-dfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.wl-hint { flex: 1 1 300px; min-height: 3.1em; margin: 0; color: var(--dim); font-size: var(--t-sm); text-wrap: pretty; }
+.wl-tools { display: flex; align-items: center; gap: 12px; }
+.wl-sws { display: flex; align-items: center; gap: 2px; }
+.wl-swl { margin-right: 6px; color: var(--faint); font-size: var(--t-xs); }
+.wl-sw { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wl-sw i { width: 16px; height: 16px; border-radius: 50%; background: var(--sw); box-shadow: 0 0 10px color-mix(in srgb, var(--sw) 50%, transparent); transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+.wl-sw:hover i { transform: scale(1.18); }
+.wl-sw[aria-pressed="true"] i { outline: 2px solid var(--ink); outline-offset: 2px; }
+.wl-reset[hidden] { display: none; }
+
+/* cosa fa: 1, 2, 3 o 6 colonne secondo lo schermo (mai una fila monca) */
+.wl-feats { list-style: none; margin: 0; padding: 0; display: grid; gap: clamp(12px, 1.2vw, 22px); }
+.wl-card { position: relative; display: grid; align-content: start; gap: 10px; padding: clamp(20px, 1.7vw, 32px); border-radius: 6px; }
+.wl-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.wl-feats h2 { margin: 0; font-size: clamp(var(--t-md), .9rem + .3vw, 1.35rem); font-weight: 600; }
+.wl-feats p { margin: 0; color: var(--dim); font-size: clamp(var(--t-sm), .8rem + .15vw, 1.02rem); line-height: 1.55; }
 .wl-ico { height: 44px; display: flex; align-items: flex-end; gap: 3px; color: var(--accent); }
 .wl-ico.mono { align-items: center; font-size: 1.35rem; font-weight: 500; letter-spacing: .06em; }
 .wl-ico svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .wl-ghosts .spine { border-radius: 1px; }
 .wl-medals { align-items: center; gap: 0; margin-left: -6px; }
-.wl-end { display: grid; justify-items: center; gap: 14px; text-align: center; }
-.wl-end p { margin: 0; font-size: var(--t-lg); text-wrap: balance; }
-.wl-end .btn { min-height: 48px; padding: 0 26px; font-size: var(--t-md); }
+@media (min-width: 640px) { .wl-feats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .wl-feats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1900px) { .wl-feats { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+.wl-end { display: grid; justify-items: center; gap: 16px; text-align: center; }
+.wl-end p { margin: 0; font-size: clamp(var(--t-lg), 1rem + .8vw, 2.1rem); text-wrap: balance; }
+.wl-end .btn { min-height: clamp(48px, 1.6rem + 1.4vw, 62px); padding: 0 clamp(26px, 2vw, 36px); font-size: clamp(var(--t-md), .85rem + .35vw, 1.3rem); }
 .wl-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding-top: 18px; border-top: 1px solid var(--edge-soft); color: var(--faint); font-size: var(--t-xs); }
 .wl-foot p { margin: 0; }
 .wl-foot a, .gate-foot a, .gate-terms a { color: var(--dim); text-underline-offset: 3px; }
 .wl-foot a:hover, .gate-foot a:hover, .gate-terms a:hover { color: var(--ink); }
+
+/* le schede entrano quando arrivano sullo schermo (dopo, l'inclinazione di fx.js usa transform senza ritardi) */
+/* :not(.in): quando l'inclinazione aggiunge .fx-tilt la regola sotto smette di valere, e la scheda non deve tornare invisibile */
+.wl-rv.wait:not(.in) { opacity: 0; transform: translateY(28px); }
+.wl-rv.in:not(.fx-tilt) { opacity: 1; transform: none; transition: opacity .8s cubic-bezier(.2,.8,.2,1), transform .8s cubic-bezier(.2,.8,.2,1); transition-delay: calc(var(--k, 0) * 90ms); }
+
 @media (min-width: 980px) {
-  .wl-hero { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); }
+  .wl-hero { grid-template-columns: minmax(0, clamp(360px, 32vw, 780px)) minmax(0, 1fr); min-height: calc(100svh - 140px); }
 }
 @media (max-width: 560px) {
   .wl-cta { display: grid; width: 100%; }
-  .wl-demo { padding: 14px 12px 0; }
+  .wl-demo { padding: 16px 12px 14px; }
+  .wl-dhead { align-items: center; }
   .wl-shelves .run { min-width: 0; padding: 0 8px; }
+  .wl-sw { width: 38px; height: 38px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wl-ping { animation: none; opacity: .7; }
+  .wl-demo { animation: none; }
 }
 
 /* pagina di accesso: link sotto il riquadro e nota sulle condizioni */
@@ -1756,15 +1804,36 @@ button.lst-card { width: 100%; font: inherit; text-align: left; cursor: pointer;
     radial-gradient(60% 45% at 50% 100%, rgba(255, 0, 34, .22), transparent 70%),
     radial-gradient(35% 60% at 0% 45%, rgba(255, 0, 34, .16), transparent 70%),
     radial-gradient(35% 60% at 100% 45%, rgba(255, 0, 34, .16), transparent 70%);
-  animation: neon 3.2s ease-in-out forwards;
+  animation: neon 4.4s ease-in-out forwards;
 }
 @keyframes neon {
-  0% { opacity: 0; } 22% { opacity: 1; } 42% { opacity: .2; } 64% { opacity: .95; } 100% { opacity: 0; }
+  0% { opacity: 0; } 16% { opacity: 1; } 31% { opacity: .2; } 46% { opacity: .95; } 61% { opacity: .2; } 76% { opacity: .9; } 100% { opacity: 0; }
 }
 /* intanto gli scaffali lontani e il pavimento a griglia si illuminano */
-.backdrop.alarming .bd-stacks, .backdrop.alarming .bd-floor { animation: neon-grid 3.2s ease-in-out; }
+.backdrop.alarming .bd-stacks, .backdrop.alarming .bd-floor { animation: neon-grid 4.4s ease-in-out; }
 @keyframes neon-grid {
-  22% { opacity: .7; } 42% { opacity: .35; } 64% { opacity: .65; }
+  16% { opacity: .7; } 31% { opacity: .35; } 46% { opacity: .65; } 61% { opacity: .35; } 76% { opacity: .6; }
+}
+
+/* divieto +18 all'ingresso della modalità (stamp in js/nsfw.js): cartello al centro, resto in ombra */
+.n18-stamp { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; }
+.n18-shade { position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at 50% 50%, rgba(46, 0, 10, .6), rgba(4, 4, 12, .88) 72%); }
+.n18-sign {
+  --ring: clamp(12px, 2.6vmin, 24px);
+  position: relative; display: grid; place-items: center; width: clamp(150px, 32vmin, 290px); aspect-ratio: 1;
+  border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle, #24030b, #0A0B1A 78%);
+  box-shadow: inset 0 0 0 var(--ring) #ff0022, inset 0 0 calc(var(--ring) * 3) rgba(255, 0, 34, .55), 0 0 48px rgba(255, 0, 34, .6), 0 0 120px rgba(255, 0, 34, .25);
+}
+/* la sbarra del divieto, sotto la scritta */
+.n18-stamp .n18-sign { opacity: 0; }
+.n18-sign::before {
+  content: ""; position: absolute; left: 6%; right: 6%; top: calc(50% - var(--ring) / 2); height: var(--ring);
+  background: #ff0022; transform: rotate(-45deg); opacity: .9; box-shadow: 0 0 18px rgba(255, 0, 34, .7);
+}
+.n18-sign span {
+  position: relative; font-family: var(--f-ui); font-size: clamp(46px, 10vmin, 92px); font-weight: 600; line-height: 1; letter-spacing: -.02em;
+  color: #fff; text-shadow: 0 0 3px #0A0B1A, 0 0 8px #0A0B1A, 0 0 22px rgba(255, 0, 34, .9);
 }
 
 /* indicatore durante un cambio di contenuto lento (softSwap): compare solo dopo 180 ms */
@@ -1779,14 +1848,16 @@ button.lst-card { width: 100%; font: inherit; text-align: left; cursor: pointer;
 
 /* il gettone della modalità: un pallino +18 in testata, toccandolo si esce */
 .nsfw-exit {
-  display: grid; place-items: center; min-width: 38px; height: 26px; padding: 0 8px;
-  border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent);
-  font-size: var(--t-xs); font-weight: 600; letter-spacing: .02em; cursor: pointer;
-  box-shadow: 0 0 14px var(--glow);
-  transition: transform .15s, box-shadow .2s;
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 50%; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform .15s;
 }
-.nsfw-exit:hover, .nsfw-exit:focus-visible { box-shadow: 0 0 22px var(--glow); transform: scale(1.06); }
-.nsfw-exit:active { transform: scale(.94); }
+/* il mini divieto: lo stesso cartello dell'ingresso, in piccolo */
+.nsfw-exit .n18-sign { --ring: 3px; width: 30px; box-shadow: inset 0 0 0 var(--ring) #ff0022, inset 0 0 6px rgba(255, 0, 34, .55), 0 0 12px rgba(255, 0, 34, .55); }
+.nsfw-exit .n18-sign::before { box-shadow: none; }
+.nsfw-exit .n18-sign span { font-size: 11px; letter-spacing: -.03em; text-shadow: 0 0 2px #0A0B1A, 0 0 3px #0A0B1A; }
+.nsfw-exit:hover, .nsfw-exit:focus-visible { transform: scale(1.1); }
+.nsfw-exit:active { transform: scale(.92); }
 .nsfw-merge { min-height: 32px; margin-top: 6px; font-size: var(--t-sm); }
 .nsfw-merge[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .nsfw-dlg p { margin: 0 0 12px; }

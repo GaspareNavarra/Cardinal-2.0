@@ -8,7 +8,7 @@ const FINE = matchMedia('(hover: hover) and (pointer: fine)');
 
 /* ---------------- Copertina e immagine del profilo che si inclinano ----------------
    Come una carta olografica: la scheda si inclina verso il mouse e un riflesso le scorre sopra. */
-const TILT = '.detail .holo, .prof-av';
+const TILT = '.detail .holo, .prof-av, .wl-card';
 let tilted = null;
 function tilt(el, e) {
   const r = el.getBoundingClientRect();

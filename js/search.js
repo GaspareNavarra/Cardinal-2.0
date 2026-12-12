@@ -182,7 +182,7 @@ export function arrowScroller(row) {
    copertine. Il genere si pesca pesando i volumi che hai; le serie arrivano dalle più popolari del genere
    (una pagina a caso tra le prime tre, dalla cache di AniList), senza quelle già in libreria. */
 const Q_GENRE_P = `query ($g: String, $p: Int) { Page(page: $p, perPage: 30) { media(type: MANGA, genre: $g, sort: POPULARITY_DESC, isAdult: false, countryOfOrigin: JP) { ${FIELDS} } } }`;
-let surprise = null, spinning = false;
+let surprise = null, spinning = false; // surprise.adult: pescata in modalità +18, non si mostra in quella normale (e viceversa)
 function favGenres() {
   const m = new Map();
   for (const s of libList()) for (const g of s.genres || []) m.set(g, (m.get(g) || 0) + (s.owned?.length || 1));
@@ -191,7 +191,7 @@ function favGenres() {
 }
 const pickWeighted = list => { let r = Math.random() * list.reduce((a, x) => a + x[1], 0); for (const x of list) if ((r -= x[1]) <= 0) return x[0]; return list[0][0]; };
 function surpriseHTML() {
-  const s = surprise?.s;
+  const s = surprise?.adult === NSFW ? surprise.s : null;
   return `
     <div class="sz-reel" aria-hidden="true"><div class="sz-track">${s ? `<span class="sz-cv">${s.thumb ? `<img src="${esc(s.thumb)}" alt="">` : ''}</span>` : '<span class="sz-cv sz-q">?</span>'}</div></div>
     <div class="sz-t" aria-live="polite">
@@ -213,6 +213,7 @@ function bindSurprise(sec) {
 async function spinSurprise(sec) {
   if (spinning) return;
   spinning = true;
+  const mode = NSFW;
   const btn = $('#sz-go', sec); if (btn) btn.disabled = true;
   const reel = $('.sz-track', sec);
   // mentre arriva la risposta le copertine già note girano
@@ -226,16 +227,16 @@ async function spinSurprise(sec) {
       pool = data.Page.media.map(fromMedia).filter(s => !DB.series[s.id] && s.thumb);
     }
   } catch { pool = []; }
-  if (!pool.length || !sec.isConnected) {
+  if (!pool.length || !sec.isConnected || NSFW !== mode) {
     spinning = false; reel.classList.remove('spin'); if (btn) btn.disabled = false;
-    if (sec.isConnected) toast('Non riesco a pescare una serie adesso. Riprova più tardi.');
+    if (sec.isConnected && NSFW === mode) toast('Non riesco a pescare una serie adesso. Riprova più tardi.');
     return;
   }
   const pick = pool[(Math.random() * pool.length) | 0];
   const faces = [...pool.filter(s => s !== pick).sort(() => Math.random() - .5).slice(0, 13), pick];
   reel.classList.remove('spin');
   reel.innerHTML = faces.map(s => `<span class="sz-cv"><img src="${esc(s.thumb)}" alt="" decoding="async"></span>`).join('');
-  surprise = { s: pick, g };
+  surprise = { s: pick, g, adult: mode };
   const land = () => { spinning = false; if (!sec.isConnected) return; sec.innerHTML = surpriseHTML(); bindSurprise(sec); };
   if (!MOTION) { land(); return; }
   const h = reel.firstElementChild.getBoundingClientRect().height;

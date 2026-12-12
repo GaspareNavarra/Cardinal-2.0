@@ -5,6 +5,13 @@
 // Testi brevi, rivolti a chi usa l'app: cosa può fare ora, non come è fatto.
 export const NEWS = [
   {
+    v: '1.6', date: '2026-12-12',
+    items: [
+      ['Modalità +18', "Entrando, lo schermo lampeggia di rosso tre volte e al centro compare il cartello del divieto con +18, che poi si rimpicciolisce e resta in alto, al posto del vecchio gettone: toccandolo si esce."],
+      ['Pagina di benvenuto', "La pagina per chi scopre Cardinal ora riempie tutto lo schermo, dal telefono al monitor grande, e ha uno scaffale vero da provare: si segnano i volumi, si passa ai letti, scattano oro e platino e si può provare il colore di sistema."],
+    ],
+  },
+  {
     v: '1.5', date: '2026-12-11',
     items: [
       ['Libreria', "Tenendo premuta una serie (o col tasto destro del mouse) la fila si stacca dallo scaffale e mostra i volumi, la medaglia, quelli che mancano e il prossimo da leggere, che puoi segnare letto al volo. Sul computer i dorsi sotto il mouse si alzano."],
