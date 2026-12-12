@@ -48,7 +48,10 @@
 
 * { box-sizing: border-box; }
 /* niente rimbalzo della pagina: sul telefono, scorrendo veloce fino in cima, la testata veniva trascinata giù e poi tornava */
-html { -webkit-text-size-adjust: 100%; scrollbar-width: none; overscroll-behavior-y: none; }
+html { -webkit-text-size-adjust: 100%; scrollbar-width: none; overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+/* testi non selezionabili (richiesta dell'utente: tenendo premuto sul telefono si selezionava la scritta), tranne i campi */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, select, [contenteditable]:not([contenteditable=false]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* niente zoom col doppio tocco sui comandi; non su html né sui volumi: rompe il segnare trascinando col dito */
 :where(a, button, label, summary, input, select, textarea, [role=button]):not(.vt) { touch-action: manipulation; }
 /* telefono girato in orizzontale (richiesta dell'utente: la rotazione rompe l'impaginazione): un telo che chiede di rigirarlo */
@@ -1798,14 +1801,9 @@ button.lst-card { width: 100%; font: inherit; text-align: left; cursor: pointer;
   background-position-x: 0, 0;
   background-position-y: 1em, 0;
   -webkit-background-clip: text; background-clip: text;
-  transition: background-position-y .35s ease-out;
 }
-.top .brand.arming .brand-word {
-  background-position-y: -.4em, 0;
-  transition: background-position-y 1.5s linear;
-  animation: brand-wave .7s linear infinite;
-}
-@keyframes brand-wave { from { background-position-x: 0, 0; } to { background-position-x: 28px, 0; } }
+/* la salita dell'onda la fa nsfw.js con una sola animazione su background-position (x e y insieme):
+   su iPhone transizione su -y e animazione su -x insieme si fermavano a metà */
 
 /* l'allarme: lo sfondo si accende di rosso come un'insegna al neon, due impulsi lenti, poi si spegne piano.
    Sta dentro .backdrop, quindi dietro a tutto: pannelli e scaffali restano sopra. Si anima solo l'opacità. */

@@ -29,14 +29,25 @@ export const aniKey18 = k => (NSFW ? `18:${k}` : k);
 // Tenendo premuto il logo per 1,5 s (la scritta si riempie dal basso con un'onda): la prima volta chiede la maggiore età.
 export function bindNsfwGesture() {
   const a = $('.top .brand'); if (!a) return;
-  let timer = null, fired = false, x0 = 0, y0 = 0;
-  const stop = () => { clearTimeout(timer); timer = null; a.classList.remove('arming'); };
+  const word = $('.brand-word', a);
+  let timer = null, fired = false, x0 = 0, y0 = 0, wave = null;
+  const REST = '0px 1em, 0px 0px', FULL = '64px -.4em, 0px 0px';
+  // l'onda torna giù da dove è arrivata
+  const down = (delay = 0) => {
+    if (!wave) return;
+    const from = getComputedStyle(word).backgroundPosition; wave.cancel();
+    wave = word.animate([{ backgroundPosition: from }, { backgroundPosition: REST }], { duration: 350, delay, easing: 'ease-out', fill: 'backwards' });
+    const w = wave; w.finished.then(() => { if (wave === w) wave = null; }, () => {});
+  };
+  const stop = () => { clearTimeout(timer); timer = null; down(); };
   a.addEventListener('pointerdown', e => {
     if (!signedIn() || e.button > 0 || document.body.classList.contains('auth-page')) return;
     fired = false; x0 = e.clientX; y0 = e.clientY;
     a.style.setProperty('--wave', waveImage(NSFW ? DB.settings.accent : NSFW_RED)); // per uscire si riempie del tuo colore
-    a.classList.add('arming');
-    timer = setTimeout(() => { timer = null; fired = true; a.classList.remove('arming'); navigator.vibrate?.(60); nsfwRequest(); }, 1500);
+    wave?.cancel();
+    wave = word.animate([{ backgroundPosition: REST }, { backgroundPosition: FULL }], { duration: 1500, easing: 'linear', fill: 'forwards' });
+    // piena fino in cima per un attimo, poi torna giù
+    timer = setTimeout(() => { timer = null; fired = true; down(450); navigator.vibrate?.(60); nsfwRequest(); }, 1500);
   });
   ['pointerup', 'pointercancel'].forEach(ev => a.addEventListener(ev, stop));
   // si annulla spostando il dito (o il mouse) di più di qualche pixel, non per un'uscita "finta" del puntatore

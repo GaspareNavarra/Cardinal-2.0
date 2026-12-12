@@ -7,7 +7,7 @@ export const NEWS = [
   {
     v: '1.6', date: '2026-12-12',
     items: [
-      ['Sul telefono', "La pagina non si ingrandisce più per sbaglio con due dita o col doppio tocco, e girando il telefono in orizzontale Cardinal chiede di rimetterlo in verticale."],
+      ['Sul telefono', "La pagina non si ingrandisce più per sbaglio con due dita o col doppio tocco, tenendo premuto non si seleziona più il testo, e girando il telefono in orizzontale Cardinal chiede di rimetterlo in verticale. Su iPhone, tenendo premuto il logo la scritta ora si riempie tutta."],
       ['Modalità +18', "Entrando, lo schermo lampeggia di rosso tre volte e al centro compare il cartello del divieto con +18, che poi si rimpicciolisce e resta in alto, al posto del vecchio gettone: toccandolo si esce."],
       ['Pagina di benvenuto', "La pagina per chi scopre Cardinal ora riempie tutto lo schermo, dal telefono al monitor grande, e ha uno scaffale vero da provare: si segnano i volumi, si passa ai letti, scattano oro e platino e si può provare il colore di sistema."],
     ],

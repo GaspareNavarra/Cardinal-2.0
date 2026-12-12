@@ -100,7 +100,10 @@ export default {
     const { p, go } = await t.open({ width: 1440, height: 900, settings: { nsfwOk: true }, seed: SEED });
     await go('#/'); await t.wait(1600);
     const r = await p.$eval('.top .brand', e => { const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
-    await p.mouse.move(r.x, r.y); await p.mouse.down(); await t.wait(1700); await p.mouse.up();
+    await p.mouse.move(r.x, r.y); await p.mouse.down(); await t.wait(1450);
+    const pos = await p.$eval('.top .brand-word', e => getComputedStyle(e).backgroundPosition);
+    t.check("l'onda arriva in cima", parseFloat(pos.split(',')[0].split(' ')[1]) < -3, pos);
+    await t.wait(250); await p.mouse.up();
     await t.wait(400);
     t.check('cartello +18 al centro', await p.$eval('.n18-stamp .n18-sign', e => e.textContent === '+18').catch(() => false));
     t.check('in testata ancora nascosto', (await p.$eval('#nsfw-exit', e => getComputedStyle(e).opacity).catch(() => '0')) === '0');
@@ -109,5 +112,12 @@ export default {
     t.check('in testata il mini divieto', (await p.$eval('#nsfw-exit', e => getComputedStyle(e).opacity === '1' && !!e.querySelector('.n18-sign')).catch(() => false)));
     await p.click('#nsfw-exit'); await t.wait(1200);
     t.check('toccato, si esce dalla modalità', !(await p.$('#nsfw-exit')));
+  },
+  'testi non selezionabili, tranne i campi': async t => {
+    const { p, go } = await t.open({ seed: SEED });
+    await go('#/cerca'); await t.wait(1200);
+    const us = sel => p.$eval(sel, e => getComputedStyle(e).webkitUserSelect || getComputedStyle(e).userSelect);
+    t.check('titolo non selezionabile', (await us('h1, h2')) === 'none');
+    t.check('campo di ricerca selezionabile', (await us('input')) !== 'none');
   },
 };
