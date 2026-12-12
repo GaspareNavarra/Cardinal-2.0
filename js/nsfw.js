@@ -31,7 +31,15 @@ export function bindNsfwGesture() {
   const a = $('.top .brand'); if (!a) return;
   const word = $('.brand-word', a);
   let timer = null, fired = false, x0 = 0, y0 = 0, wave = null;
-  const REST = '0px 1em, 0px 0px', FULL = '64px -.4em, 0px 0px';
+  // posizioni in px misurate sulla scritta (su iPhone con le em l'onda si fermava sotto la cima delle lettere):
+  // a riposo l'onda sta sotto il testo, piena quando anche la cresta è sopra il bordo alto
+  const pos = () => { const fs = parseFloat(getComputedStyle(word).fontSize) || 20, h = word.offsetHeight || fs * 1.5;
+    return { REST: `0px ${h}px, 0px 0px`, FULL: `64px ${-Math.round(fs * .6)}px, 0px 0px` }; };
+  let REST = '0px 1em, 0px 0px';
+  // sul telefono iPhone "solleva" i link tenuti premuti (un rettangolo attorno al logo): durante la pressione il logo
+  // non è un link; l'indirizzo torna al rilascio, prima del clic
+  const href = a.getAttribute('href');
+  const relink = () => { if (!a.hasAttribute('href')) a.setAttribute('href', href); };
   // l'onda torna giù da dove è arrivata
   const down = (delay = 0) => {
     if (!wave) return;
@@ -39,20 +47,22 @@ export function bindNsfwGesture() {
     wave = word.animate([{ backgroundPosition: from }, { backgroundPosition: REST }], { duration: 350, delay, easing: 'ease-out', fill: 'backwards' });
     const w = wave; w.finished.then(() => { if (wave === w) wave = null; }, () => {});
   };
-  const stop = () => { clearTimeout(timer); timer = null; down(); };
+  const stop = () => { relink(); if (!timer) return; clearTimeout(timer); timer = null; down(); };
   a.addEventListener('pointerdown', e => {
     if (!signedIn() || e.button > 0 || document.body.classList.contains('auth-page')) return;
     fired = false; x0 = e.clientX; y0 = e.clientY;
     a.style.setProperty('--wave', waveImage(NSFW ? DB.settings.accent : NSFW_RED)); // per uscire si riempie del tuo colore
+    if (e.pointerType !== 'mouse') a.removeAttribute('href');
     wave?.cancel();
-    wave = word.animate([{ backgroundPosition: REST }, { backgroundPosition: FULL }], { duration: 1500, easing: 'linear', fill: 'forwards' });
+    const P = pos(); REST = P.REST;
+    wave = word.animate([{ backgroundPosition: P.REST }, { backgroundPosition: P.FULL }], { duration: 1500, easing: 'linear', fill: 'forwards' });
     // piena fino in cima per un attimo, poi torna giù
     timer = setTimeout(() => { timer = null; fired = true; down(450); navigator.vibrate?.(60); nsfwRequest(); }, 1500);
   });
   ['pointerup', 'pointercancel'].forEach(ev => a.addEventListener(ev, stop));
   // si annulla spostando il dito (o il mouse) di più di qualche pixel, non per un'uscita "finta" del puntatore
   addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 12) stop(); }, { passive: true });
-  addEventListener('pointerup', () => timer && stop());
+  addEventListener('pointerup', stop);
   // dopo la pressione lunga il logo non porta alla libreria (ci pensa il cambio di modalità)
   a.addEventListener('click', e => { if (fired) { e.preventDefault(); fired = false; } });
   a.addEventListener('contextmenu', e => { if (signedIn()) e.preventDefault(); });

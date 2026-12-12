@@ -120,4 +120,17 @@ export default {
     t.check('titolo non selezionabile', (await us('h1, h2')) === 'none');
     t.check('campo di ricerca selezionabile', (await us('input')) !== 'none');
   },
+  'logo tenuto premuto col dito: niente link sollevato, il tocco breve porta alla libreria': async t => {
+    const { p, go } = await t.open({ width: 390, height: 844, seed: SEED });
+    await go('#/cerca'); await t.wait(1400);
+    const r = await p.$eval('.top .brand', e => { const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+    const cdp = await p.createCDPSession();
+    const touch = (type, pt) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pt ? [{ x: pt.x, y: pt.y }] : [] });
+    await touch('touchStart', r); await t.wait(500);
+    t.check('durante la pressione il logo non è un link', !(await p.$eval('.top .brand', e => e.hasAttribute('href'))));
+    await touch('touchEnd'); await t.wait(300);
+    t.check("al rilascio l'indirizzo torna", await p.$eval('.top .brand', e => e.hasAttribute('href')));
+    await touch('touchStart', r); await t.wait(60); await touch('touchEnd'); await t.wait(1400);
+    t.check('tocco breve: libreria', (await p.evaluate(() => location.hash)) === '#/', await p.evaluate(() => location.hash));
+  },
 };
