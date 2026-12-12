@@ -49,6 +49,18 @@
 * { box-sizing: border-box; }
 /* niente rimbalzo della pagina: sul telefono, scorrendo veloce fino in cima, la testata veniva trascinata giù e poi tornava */
 html { -webkit-text-size-adjust: 100%; scrollbar-width: none; overscroll-behavior-y: none; }
+/* niente zoom col doppio tocco sui comandi; non su html né sui volumi: rompe il segnare trascinando col dito */
+:where(a, button, label, summary, input, select, textarea, [role=button]):not(.vt) { touch-action: manipulation; }
+/* telefono girato in orizzontale (richiesta dell'utente: la rotazione rompe l'impaginazione): un telo che chiede di rigirarlo */
+.turn { display: none; }
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .turn { display: grid; position: fixed; inset: 0; z-index: 200; place-content: center; justify-items: center; gap: 10px;
+    background: var(--bg, #0A0B1A); color: var(--ink, #E7E5F7); text-align: center; padding: 24px; }
+  .turn svg { color: var(--accent); margin-bottom: 6px; }
+  .turn b { font-size: 1.25rem; font-weight: 600; }
+  .turn span { color: var(--dim); }
+  html { overflow: hidden; }
+}
 /* niente background su html: il fondo di body deve passare alla pagina, altrimenti copre lo sfondo (.backdrop, z-index -1) */
 html::-webkit-scrollbar { display: none; }
 /* con un pannello o un visore aperto la pagina sotto non scorre */

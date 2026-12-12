@@ -70,4 +70,15 @@ export default {
     for (const h of PAGES) { await p.evaluate(h => { location.hash = h; }, h); await t.wait(1100); }
     t.check('niente fuori schermo', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
   },
+  'telefono: niente zoom e in orizzontale chiede di girarlo': async t => {
+    const { p, go } = await t.open({ width: 390, height: 844 });
+    await go('#/'); await t.wait(1200);
+    const vp = await p.$eval('meta[name=viewport]', m => m.content);
+    t.check('zoom bloccato', vp.includes('user-scalable=no') && vp.includes('maximum-scale=1'), vp);
+    t.check('in verticale niente telo', await p.$eval('.turn', e => getComputedStyle(e).display === 'none'));
+    await p.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true, isLandscape: true }); await t.wait(400);
+    t.check('in orizzontale il telo copre tutto', await p.$eval('.turn', e => { const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.width >= 844 && r.height >= 390; }));
+    await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await t.wait(400);
+    t.check('rigirato, sparisce', await p.$eval('.turn', e => getComputedStyle(e).display === 'none'));
+  },
 };

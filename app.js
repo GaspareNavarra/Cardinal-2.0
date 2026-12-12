@@ -27,6 +27,8 @@ import { markNewsSeen, newsSeen, showNews } from './js/updates.js';
 
 applySettings();
 bindNsfwGesture();
+// niente zoom con due dita: Safari su iPhone ignora user-scalable=no (il ritaglio delle immagini usa i pointer event, non questi)
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 
 setSyncLoaded(import('./sync.js').then(async m => {
   setSync(m);
