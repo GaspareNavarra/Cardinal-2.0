@@ -1,5 +1,6 @@
 // Cardinal: stato: dati dell'account, salvataggio, sincronizzazione.
 import { DEFAULTS, KEY, readJSON } from './core.js';
+import { stampVols } from './merge.js';
 import { resetNsfw } from './nsfw.js';
 import { applySettings, toast, updateTopStat } from './ui.js';
 import { libUI, setShelvesEntered } from './library.js';
@@ -41,6 +42,8 @@ export function switchUser(uid) {
       DB = d; persist();
     }
     DB = d;
+    // le serie salvate prima delle ore per volume le prendono dall'ultima modifica della serie (vedi merge.js)
+    for (const s of Object.values(DB.series)) if (!s.vt) stampVols(s, s.updatedAt || s.addedAt || 1);
   } else DB = blankDB();
   setDetail(null);
   resetNsfw();
@@ -66,7 +69,12 @@ export function setSyncFailed(v) { syncFailed = v; }
 export function setSyncLoaded(p) { syncLoaded = p; }
 
 // ogni modifica a una serie o alle impostazioni lascia l'ora: in sincronizzazione vince la più recente
-export function touch(id) { if (DB.series[id]) DB.series[id].updatedAt = Date.now(); delete DB.deleted[id]; }
+// (per i volumi, volume per volume: touch segna l'ora dei volumi aggiunti o tolti, vedi merge.js)
+export function touch(id) {
+  const s = DB.series[id];
+  if (s) { const now = Date.now(); stampVols(s, now); s.updatedAt = now; }
+  delete DB.deleted[id];
+}
 export function bury(id) { DB.deleted[id] = Date.now(); delete DB.series[id]; }
 export function settingsTouched() { DB.settingsAt = Date.now(); }
 // le liste con nome funzionano come le serie: ora dell'ultima modifica e lapidi per quelle eliminate

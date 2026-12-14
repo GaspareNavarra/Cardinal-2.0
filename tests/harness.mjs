@@ -40,7 +40,8 @@ const CHROMES = [
 export function launch() {
   const executablePath = CHROMES.find(p => fs.existsSync(p));
   if (!executablePath) throw new Error('Chrome non trovato: indicalo con la variabile CHROME');
-  return puppeteer.launch({ executablePath, headless: 'new' });
+  // su GitHub Actions (Ubuntu) la sandbox di Chrome non parte: lì si lancia senza
+  return puppeteer.launch({ executablePath, headless: 'new', args: process.env.CI ? ['--no-sandbox'] : [] });
 }
 
 /* ---------------- Supabase finto ----------------
@@ -61,8 +62,10 @@ const SUPABASE = `export function createClient() {
     },
     // il tag PRESO è già di un altro account (vincolo unique su user_tags)
     // il tag si ricorda come su Supabase (localStorage 'fake-tag')
-    from(t) { return { select: () => { const p = empty(); if (t === 'user_tags') { const tag = localStorage.getItem('fake-tag'); p.maybeSingle = () => Promise.resolve({ data: tag ? { tag } : null, error: null }); p.eq = () => p; } return p; },
-      upsert: async row => { if (t !== 'user_tags') return { error: null }; if (row?.tag === 'PRESO') return { error: { code: '23505', message: 'duplicate key' } }; localStorage.setItem('fake-tag', row.tag); return { error: null }; }, insert: async row => { if (t === 'user_tags') localStorage.setItem('fake-tag', row.tag); return { error: null }; }, delete() { return { eq: async () => ({ error: null }) }; } }; },
+    // serie online: righe in localStorage 'fake-series' (un altro dispositivo), quelle caricate finiscono anche in window.__seriesUp
+    from(t) { return { select: () => { const p = t === 'series' ? Promise.resolve({ data: JSON.parse(localStorage.getItem('fake-series') || '[]'), error: null }) : empty(); if (t === 'user_tags') { const tag = localStorage.getItem('fake-tag'); p.maybeSingle = () => Promise.resolve({ data: tag ? { tag } : null, error: null }); p.eq = () => p; } return p; },
+      upsert: async row => { if (t === 'series') { const rows = JSON.parse(localStorage.getItem('fake-series') || '[]'); for (const r of [].concat(row)) { (window.__seriesUp ||= []).push(r); const i = rows.findIndex(x => x.id === r.id); if (i >= 0) rows[i] = r; else rows.push(r); } localStorage.setItem('fake-series', JSON.stringify(rows)); return { error: null }; }
+        if (t !== 'user_tags') return { error: null }; if (row?.tag === 'PRESO') return { error: { code: '23505', message: 'duplicate key' } }; localStorage.setItem('fake-tag', row.tag); return { error: null }; }, insert: async row => { if (t === 'client_errors') (window.__errorsUp ||= []).push(...[].concat(row)); if (t === 'user_tags') localStorage.setItem('fake-tag', row.tag); return { error: null }; }, delete() { return { eq: async () => ({ error: null }) }; } }; },
     rpc: async () => ({ data: null, error: null }),
     // Storage: il file caricato diventa un data URL (l'indirizzo "pubblico"); window.__uploads tiene i percorsi
     storage: { from: () => ({

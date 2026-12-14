@@ -2,6 +2,7 @@
 // Dati delle serie da AniList (GraphQL pubblico, niente chiave). Tutto il resto in localStorage.
 // Il codice è diviso in moduli in js/ (uno per pagina o funzione); qui solo l'avvio.
 
+import { flushErrors } from './js/errors.js'; // per primo: raccoglie anche gli errori al caricamento degli altri moduli
 import './js/util.js';
 import './js/anilist.js';
 import './js/mangadex.js';
@@ -40,6 +41,7 @@ setSyncLoaded(import('./sync.js').then(async m => {
     onRemoteChange,
     shareData,
   });
+  setTimeout(flushErrors, 5000); // errori rimasti in coda dall'ultima volta (anche di prima dell'accesso)
   if (started && !signedIn() && location.hash.startsWith('#/accesso')) renderAuth(); // la pagina di accesso era già aperta ad aspettare
 }).catch(() => { setSyncFailed(true); if (started && location.hash.startsWith('#/accesso')) renderAuth(); }));
 

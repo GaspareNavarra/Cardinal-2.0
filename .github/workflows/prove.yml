@@ -1,0 +1,39 @@
+# Prove automatiche di Cardinal a ogni push e a ogni pull request (le stesse di "npm test" in tests/).
+name: Prove
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: prove-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+      - run: npm ci
+      - run: npm test
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Schermate delle prove
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: schermate
+          path: tests/out
+          if-no-files-found: ignore

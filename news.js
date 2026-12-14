@@ -5,6 +5,12 @@
 // Testi brevi, rivolti a chi usa l'app: cosa può fare ora, non come è fatto.
 export const NEWS = [
   {
+    v: '1.7', date: '2026-12-14',
+    items: [
+      ['Più dispositivi', "Se segni volumi della stessa serie su due dispositivi, per esempio sul telefono senza rete e intanto sul computer, quando si salvano online restano tutti: prima vinceva solo l'ultima modifica e gli altri si perdevano. Vale anche per i volumi letti."],
+    ],
+  },
+  {
     v: '1.6', date: '2026-12-12',
     items: [
       ['Sul telefono', "La pagina non si ingrandisce più per sbaglio con due dita o col doppio tocco, tenendo premuto non si seleziona più il testo, e girando il telefono in orizzontale Cardinal chiede di rimetterlo in verticale. Su iPhone, tenendo premuto il logo la scritta ora si riempie tutta."],

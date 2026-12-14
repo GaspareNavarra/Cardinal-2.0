@@ -1,8 +1,10 @@
 // Sincronizzazione della libreria con Supabase.
-// Regola unica: per ogni serie (e per le impostazioni) vince la modifica più recente.
+// Regola: per le impostazioni e per i dati di una serie vince la modifica più recente; i volumi di una serie
+// (posseduti e letti) si uniscono volume per volume (js/merge.js), così due dispositivi non si cancellano a vicenda.
 // Le serie tolte restano come "lapidi" (deleted = true), così la rimozione arriva anche agli altri dispositivi.
 
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { stampVols, mergeSeries, differs } from './js/merge.js';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm';
 
@@ -216,6 +218,16 @@ export async function isbnConfirm(isbn, id, volume) {
   } catch { return false; }
 }
 
+// errori dell'app (js/errors.js, tabella client_errors): 'ok', 'drop' (da buttare) o 'retry' (riprovare dopo)
+export async function reportErrors(rows) {
+  if (!sb || !session) return 'retry';
+  const { error } = await sb.from('client_errors').insert(rows.map(r => ({ ...r, user_id: session.user.id })));
+  if (!error) return 'ok';
+  // tabella che non c'è ancora (42P01, PGRST205) o riga rifiutata (23…, 42501): inutile riprovare
+  if (/^(42P01|PGRST2|23|42501)/.test(error.code || '')) return 'drop';
+  return 'retry';
+}
+
 export function schedule() {
   if (!session) return;
   clearTimeout(timer);
@@ -407,24 +419,35 @@ async function run() {
   const DB = app.db();
   let changed = false;
 
-  // 1. scarico tutte le serie dell'account e tengo la versione più recente
+  // 1. scarico tutte le serie dell'account e le unisco a quelle di qui
   const { data: rows, error } = await sb.from('series').select('id, data, deleted, updated_at');
   if (error) throw error;
+  // volumi cambiati senza passare da touch: prendono l'ora dell'ultima modifica della serie
+  for (const s of Object.values(DB.series)) stampVols(s, s.updatedAt || s.addedAt || 1);
   const remoteTs = {};
   for (const r of rows) {
     const ts = Number(r.updated_at);
     remoteTs[r.id] = ts;
     const local = DB.series[r.id];
     const localTs = local ? (local.updatedAt || local.addedAt || 0) : (DB.deleted[r.id] ?? -1);
-    if (ts <= localTs) continue;
-    if (r.deleted) {
-      if (local) { delete DB.series[r.id]; changed = true; }
-      DB.deleted[r.id] = ts;
-    } else if (r.data) {
-      DB.series[r.id] = { ...r.data, updatedAt: ts };
-      delete DB.deleted[r.id];
-      changed = true;
+    if (r.deleted || !r.data) {
+      // serie tolta: vince la più recente tra la rimozione e l'ultima modifica di qui
+      if (r.deleted && ts > localTs) {
+        if (local) { delete DB.series[r.id]; changed = true; }
+        DB.deleted[r.id] = ts;
+      }
+      continue;
     }
+    if (!local) {
+      if (ts > localTs) { DB.series[r.id] = { ...r.data, updatedAt: ts }; delete DB.deleted[r.id]; changed = true; }
+      continue;
+    }
+    if (ts === localTs) continue; // stessa versione
+    // c'è da tutte e due le parti: volumi uniti uno per uno, il resto dalla copia più recente
+    const merged = mergeSeries(local, { ...r.data, updatedAt: ts });
+    if (differs(merged, r.data)) merged.updatedAt = Math.max(merged.updatedAt, ts + 1); // online manca qualcosa: si ricarica al passo 2
+    if (differs(merged, local)) { DB.series[r.id] = merged; changed = true; }
+    else local.updatedAt = merged.updatedAt;
   }
 
   // 2. carico quello che qui è più recente che online
