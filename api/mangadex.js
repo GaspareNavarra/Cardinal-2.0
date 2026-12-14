@@ -4,6 +4,7 @@
 // -> { id, covers: { "1": "file.jpg", ... }, locales: { "1": "ja", ... },
 //      variants: { "1": [{ f: "file.jpg", l: "ja" }, ...] } }  (tutte le copertine del volume, la scelta per prima)
 //    oppure { id: null }
+const { allow } = require('./_limit.js');
 const API = 'https://api.mangadex.org';
 const UA = 'Cardinal/1.0 (+https://cardinal-system.vercel.app)';
 const PREF = ['it', 'ja', 'en']; // copertina italiana se c'è, poi l'originale giapponese, poi l'inglese
@@ -49,6 +50,7 @@ async function coversOf(id) {
 }
 
 module.exports = async (req, res) => {
+  if (!allow(req, res, 'mangadex', 60)) return;
   const { al = '', t = '', e = '' } = req.query || {};
   if (!/^\d{1,9}$/.test(al)) { res.status(400).json({ error: 'al non valido' }); return; }
   const titles = [...new Set([t, e].map(x => String(x).trim().slice(0, 200)).filter(Boolean))];

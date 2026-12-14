@@ -155,10 +155,10 @@ async function isbnIdentify(isbn) {
   }
   let info;
   try {
-    const r = await fetch(`api/isbn?isbn=${isbn}`);
+    const r = await fetch(`api/isbn?isbn=${isbn}`); if (r.status === 429) throw new Error('Troppi codici in poco tempo: aspetta un minuto e riprova.');
     if (!r.ok && r.status !== 404) throw new Error();
     info = await r.json();
-  } catch { throw new Error(navigator.onLine ? 'Non riesco a raggiungere il catalogo. Riprova tra poco.' : 'Senza connessione posso riconoscere solo i volumi già scansionati.'); }
+  } catch (e) { if (/Troppi codici/.test(e.message)) throw e; throw new Error(navigator.onLine ? 'Non riesco a raggiungere il catalogo. Riprova tra poco.' : 'Senza connessione posso riconoscere solo i volumi già scansionati.'); }
   if (!info.found) return { isbn, from: 'catalog', info: null, volume: null, cands: [] };
   let cands = [], error = null;
   try { cands = await isbnCandidates(info); } catch (e) { error = e.message; }

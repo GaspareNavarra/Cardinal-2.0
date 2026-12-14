@@ -5,6 +5,7 @@
 // -> { isbn, found: true, source: 'sbn'|'openlibrary', title, series, volume, authors: [..], publisher, year }
 //    oppure { isbn, found: false }
 // La serie vera (ID AniList) la sceglie l'app: SBN di solito scrive solo "10: Cuore di cane / Tatsuki Fujimoto".
+const { allow } = require('./_limit.js');
 const UA = 'Cardinal/1.0 (+https://cardinal-system.vercel.app)';
 const TIMEOUT = 8000;
 
@@ -113,6 +114,7 @@ async function fromOpenLibrary(isbn) {
 }
 
 module.exports = async (req, res) => {
+  if (!allow(req, res, 'isbn', 30)) return; // 30 scansioni al minuto: più di quante ne faccia una persona
   const isbn = String(req.query?.isbn || '').replace(/[^\dX]/gi, '');
   if (!validIsbn(isbn)) { res.status(400).json({ error: 'ISBN non valido' }); return; }
   let info = null, failed = 0;
