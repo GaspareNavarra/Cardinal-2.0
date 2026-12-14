@@ -1,4 +1,4 @@
-// Interazioni: sbirciare una serie, Sorprendimi, riordinare una lista, Il tuo anno, console, medaglie e contatori.
+// Interazioni: sbirciare una serie, Sorprendimi, riordinare una lista, console, medaglie e contatori.
 import { series, range, tap } from './harness.mjs';
 
 const D = 86400000, now = Date.now();
@@ -57,21 +57,6 @@ export default {
     t.check('la prima trascinata in fondo', (await order()) === '30002,30642,30001', await order());
     await p.focus('[data-grip="30001"]'); await p.keyboard.press('ArrowUp'); await t.wait(400);
     t.check('con la freccia su sale di uno', (await order()) === '30002,30001,30642', await order());
-  },
-  'Il tuo anno: schede, avanti e indietro, condividi': async t => {
-    const { p, go } = await t.open({ seed: SEED });
-    await go('#/profilo'); await t.wait(1800);
-    await tap(p, '#yr-open'); await p.waitForSelector('dialog.yr-dlg[open]'); await t.wait(500);
-    const n = await p.$$eval('.yr-slide', s => s.length);
-    t.check('più schede', n >= 8, n);
-    await p.keyboard.press('ArrowRight'); await t.wait(300);
-    const s2 = await p.$eval('.yr-slide:not([hidden])', s => s.textContent.replace(/\s+/g, ' '));
-    t.check('le serie entrate quest\'anno', s2.includes('2serie nuove') || s2.includes('libreria oggi'), s2);
-    await p.keyboard.press('ArrowLeft'); await t.wait(300);
-    t.check('si torna indietro', await p.$eval('.yr-slide:not([hidden])', s => s.dataset.i === '0'));
-    for (let k = 0; k < n; k++) { await p.keyboard.press('ArrowRight'); await t.wait(60); }
-    t.check('ultima scheda con Condividi', !!(await p.$('.yr-slide:not([hidden]) #yr-share')));
-    t.check('mai le serie +18 né errori', true);
   },
   'console nascosta: si apre con / e risponde': async t => {
     const { p, go } = await t.open({ seed: SEED, width: 1280, height: 860 });

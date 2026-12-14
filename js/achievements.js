@@ -1,5 +1,5 @@
 // Cardinal: obiettivi del profilo.
-import { $, $$, esc } from './core.js';
+import { $, $$, esc, MOTION } from './core.js';
 import { DB, UID, settingsTouched } from './state.js';
 import { titleOf, totalOf, volWord } from './util.js';
 import { cleanList } from './nsfw.js';
@@ -251,9 +251,6 @@ export function achvHTML() {
   const lv = levelOf(pts), unlocked = ACHIEVEMENTS.filter(x => got[x.id]).length;
   const seen = Number(localStorage.getItem(seenKey())) || 0;
   const states = new Map(TRACKS.map(t => [t.id, trackState(t, st, got)]));
-  // prossimi traguardi: i tre livelli bloccati più vicini (non segreti)
-  const near = TRACKS.filter(t => !t.secret).map(t => ({ t, s: states.get(t.id) })).filter(({ s }) => s.next && s.frac > 0)
-    .sort((a, b) => b.s.frac - a.s.frac || a.s.next.tier - b.s.next.tier).slice(0, 3);
   const card = t => {
     const s = states.get(t.id), shown = s.top || s.next || t.levels[0];
     const fresh = s.done.some(l => got[l.id] > seen) && seen > 0;
@@ -282,26 +279,11 @@ export function achvHTML() {
       <div class="sec-head"><h2 class="h-sec" id="achv-h">Obiettivi</h2><p class="sub">${unlocked} di ${ACHIEVEMENTS.length} sbloccati. Tocca un percorso per vedere i livelli e come andare avanti.</p></div>
       <div class="achv-top">
         <div class="achv-level glass">
-          <div class="lv-main">
-          <span class="lv-num mono" aria-hidden="true">${lv.L}</span>
-          <div class="lv-t">
-            <small>Livello ${lv.L} di ${CAP}</small>
-            <b>${lv.rank}</b>
-            <span class="prog big" aria-hidden="true"><i style="--f:${lv.to ? ((pts - lv.from) / (lv.to - lv.from)).toFixed(3) : 1}"></i></span>
-            <small class="mono">${lv.to ? `${fmtN(pts)} punti, ${fmtN(lv.to - pts)} al livello ${lv.L + 1}` : `${fmtN(pts)} punti: livello massimo`}</small>
-          </div>
-          </div>
           <ul class="lv-tiers" aria-label="Obiettivi presi per rarità">${[1, 2, 3, 4, 5].map(k => {
             const all = ACHIEVEMENTS.filter(x => x.tier === k), n = all.filter(x => got[x.id]).length;
             return `<li class="${n ? 'on' : ''}">${badgeHTML({ tier: k, goal: POINTS[k] })}<span><small>${TIER[k]}</small><b class="mono">${n}/${all.length}</b></span></li>`;
           }).join('')}</ul>
         </div>
-        ${near.length ? `<div class="achv-near">
-          <h3 class="h-sub">Prossimi traguardi</h3>
-          <ul>${near.map(({ t, s }) => `<li><button type="button" class="achv-next" data-track="${t.id}">
-            ${badgeHTML(s.next)}<span><b>${esc(s.next.name)}</b><small>${esc(s.next.desc)}</small>
-            <span class="prog" aria-hidden="true"><i style="--f:${s.frac.toFixed(3)}"></i></span><small class="mono">${fmtN(Math.min(s.v, s.next.goal))}/${fmtN(s.next.goal)}, +${POINTS[s.next.tier]} punti</small></span></button></li>`).join('')}</ul>
-        </div>` : ''}
       </div>
       <div class="seg achv-filter" role="group" aria-label="Mostra">${filters.map(([k, n], i) => `<button type="button" data-f="${k}" aria-pressed="${i === 0}">${n}</button>`).join('')}</div>
       <div class="achv-cats">${CATS.map(([c, n]) => {
@@ -394,6 +376,43 @@ function openTrack(id, from) {
   softDialog(dlg).showModal();
   // il livello su cui lavorare, già in vista
   dlg.querySelector('.achv-row.cur')?.scrollIntoView({ block: 'nearest' });
+}
+
+/* ---------------- In cima al profilo ----------------
+   Richiesta dell'utente: livello e obiettivi a portata di mano, mescolati con i dati del profilo. */
+const ptsOf = got => ACHIEVEMENTS.reduce((a, x) => a + (got[x.id] ? POINTS[x.tier] : 0), 0);
+// il livello dentro la scheda del profilo (in modifica è uguale, ma non si tocca)
+export function levelLineHTML(editing = false) {
+  const got = DB.settings.achievements || {}, pts = ptsOf(got), lv = levelOf(pts);
+  const unlocked = ACHIEVEMENTS.filter(x => got[x.id]).length;
+  const f = lv.to ? ((pts - lv.from) / (lv.to - lv.from)).toFixed(3) : 1;
+  const inner = `<small>Livello ${lv.L} di ${CAP}, ${unlocked} di ${ACHIEVEMENTS.length} obiettivi</small><b>${lv.rank}</b>
+    <span class="prog big" aria-hidden="true"><i style="--f:${f}"></i></span>
+    <small class="mono">${lv.to ? `${fmtN(pts)} punti, ${fmtN(lv.to - pts)} al livello ${lv.L + 1}` : `${fmtN(pts)} punti: livello massimo`}</small>`;
+  return `<div class="lv-main prof-lv"><span class="lv-num mono" aria-hidden="true">${lv.L}</span>${editing
+    ? `<div class="lv-t">${inner}</div>`
+    : `<button type="button" class="lv-t prof-lv-go" id="lv-jump" aria-label="Livello ${lv.L}, ${esc(lv.rank)}: vai agli obiettivi">${inner}</button>`}</div>`;
+}
+// i tre livelli bloccati più vicini (non segreti)
+export function nearHTML() {
+  const st = libStats(), got = DB.settings.achievements || {};
+  const near = TRACKS.filter(t => !t.secret).map(t => ({ t, s: trackState(t, st, got) })).filter(({ s }) => s.next && s.frac > 0)
+    .sort((a, b) => b.s.frac - a.s.frac || a.s.next.tier - b.s.next.tier).slice(0, 3);
+  if (!near.length) return '';
+  return `
+    <section class="prof-next" aria-labelledby="nx-h">
+      <div class="sec-head"><h2 class="h-sec" id="nx-h">Prossimi traguardi</h2><button class="btn ghost" type="button" id="nx-all">Tutti gli obiettivi</button></div>
+      <ul class="nx-list">${near.map(({ t, s }) => `<li><button type="button" class="achv-next glass" data-track="${t.id}">
+        ${badgeHTML(s.next)}<span><b>${esc(s.next.name)}</b><small>${esc(s.next.desc)}</small>
+        <span class="prog" aria-hidden="true"><i style="--f:${s.frac.toFixed(3)}"></i></span><small class="mono">${fmtN(Math.min(s.v, s.next.goal))}/${fmtN(s.next.goal)}, +${POINTS[s.next.tier]} punti</small></span></button></li>`).join('')}</ul>
+    </section>`;
+}
+export function jumpAchv() { $('.prof-achv')?.scrollIntoView({ behavior: MOTION ? 'smooth' : 'auto', block: 'start' }); }
+export function bindNear(root) {
+  $('#lv-jump', root)?.addEventListener('click', jumpAchv);
+  const sec = $('.prof-next', root); if (!sec) return;
+  $$('[data-track]', sec).forEach(b => b.addEventListener('click', () => openTrack(b.dataset.track, b)));
+  $('#nx-all', sec).addEventListener('click', jumpAchv);
 }
 
 export function bindAchv(root) {

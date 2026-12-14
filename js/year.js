@@ -1,83 +1,96 @@
-// Cardinal: "Il tuo anno" (richiesta dell'utente): il riepilogo dell'anno a schede animate, da sfogliare
-// (tocco a destra o a sinistra, frecce, scorrimento automatico che si ferma tenendo premuto) e da condividere
-// come immagine. Le date esistono per serie (addedAt) e per obiettivo, non per volume: le schede "dell'anno"
-// contano le serie entrate in libreria e gli obiettivi sbloccati; il resto è la libreria com'è oggi.
+// Cardinal: il visore di un riepilogo (js/wrapped.js prepara edizioni e dati): schede a tutto schermo da sfogliare
+// (tocco a destra o a sinistra, frecce, scorrimento automatico che si ferma tenendo premuto). L'ultima scheda è la
+// card verticale da condividere sui social (js/card.js, storyCard), con l'anteprima già disegnata.
 import { $, $$, esc, MOTION } from './core.js';
-import { DB } from './state.js';
-import { titleOf, volWord } from './util.js';
-import { cleanList } from './nsfw.js';
+import { volWord } from './util.js';
 import { ICON, softDialog } from './ui.js';
-import { GENRES } from './search.js';
-import { ACHIEVEMENTS, libStats, pointsOf, readerLevel } from './achievements.js';
-import { profileOf } from './profile.js';
+import { MONTHS_LONG } from './wrapped.js';
 
-const MONTHS_LONG = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-const MONTHS = ['G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'];
+const INIT = ['G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'];
 const STEP = 6500;
+const TIER = ['', 'Comune', 'Non comune', 'Raro', 'Epico', 'Leggendario'];
+const vols = n => `${n} ${volWord(n)}`;
+const dayLong = t => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' });
 
-export const yearNow = () => new Date().getFullYear();
-
-function yearData(Y = yearNow()) {
-  const all = cleanList().filter(s => s.owned?.length);
-  const added = all.filter(s => s.addedAt && new Date(s.addedAt).getFullYear() === Y).sort((a, b) => b.owned.length - a.owned.length);
-  const months = Array(12).fill(0); added.forEach(s => months[new Date(s.addedAt).getMonth()]++);
-  const top = (list, key) => { const m = new Map(); list.forEach(s => (s[key] || []).forEach(x => m.set(x, (m.get(x) || 0) + s.owned.length))); return [...m].sort((a, b) => b[1] - a[1])[0] || null; };
-  const src = added.length ? added : all;
-  const g = top(src, 'genres'), a = top(src, 'authors');
-  const got = DB.settings.achievements || {};
-  const achv = ACHIEVEMENTS.filter(x => got[x.id] && new Date(got[x.id]).getFullYear() === Y);
-  const st = libStats();
-  return {
-    Y, added, months, best: months.indexOf(Math.max(...months)), addedVols: added.reduce((n, s) => n + s.owned.length, 0),
-    genre: g && [new Map(GENRES).get(g[0]) || g[0], g[1]], author: a, fromYear: !!added.length,
-    achv, pts: achv.reduce((n, x) => n + pointsOf(x), 0), rare: achv.reduce((r, x) => (!r || x.tier > r.tier ? x : r), null),
-    st, pct: st.vols ? Math.round(st.readOwned / st.vols * 100) : 0, lv: readerLevel(), who: profileOf().name,
-  };
+const cover = (c, cls = '') => c.thumb
+  ? `<img class="${cls}" src="${esc(c.thumb)}" alt="">`
+  : `<i class="${cls}" style="--c:${esc(c.color || 'var(--accent)')}"></i>`;
+const fan = list => `<div class="yr-covers" aria-hidden="true">${list.slice(0, 5).map((c, i) => c.thumb ? `<img src="${esc(c.thumb)}" alt="" style="--i:${i}">` : `<i style="--i:${i};--c:${esc(c.color || 'var(--accent)')}"></i>`).join('')}</div>`;
+function bars(arr, best) {
+  const mx = Math.max(...arr, 1);
+  return `<ol class="yr-bars" style="--n:${arr.length}" aria-hidden="true">${arr.map((n, i) => `<li class="${i === best ? 'on' : ''}"><em>${n || ''}</em><i style="--h:${(n / mx).toFixed(3)};--i:${i}"></i><span>${INIT[i]}</span></li>`).join('')}</ol>`;
 }
 
-const covers = list => `<div class="yr-covers" aria-hidden="true">${list.slice(0, 5).map((s, i) => s.thumb ? `<img src="${esc(s.thumb)}" alt="" style="--i:${i}">` : `<i style="--i:${i};--c:${esc(s.color || 'var(--accent)')}"></i>`).join('')}</div>`;
-function slides(d) {
+// ogni scheda: [variante dello sfondo, html]
+function slides(e, d) {
   const out = [];
-  out.push(`<small>${esc(d.who)}</small><h2 class="yr-big">Il tuo ${d.Y}</h2><p>Un anno di scaffali, in poche schede.</p><p class="yr-hint">Tocca a destra per andare avanti.</p>`);
-  if (d.added.length) {
-    out.push(`<small>Quest'anno sono entrate in libreria</small><b class="yr-num mono">${d.added.length}</b><p>${d.added.length === 1 ? 'serie nuova' : 'serie nuove'}, con ${d.addedVols} ${volWord(d.addedVols)}.</p>${covers(d.added)}`);
-    const mx = Math.max(...d.months, 1);
-    out.push(`<small>Il mese più ricco</small><h2 class="yr-big">${MONTHS_LONG[d.best]}</h2><p>${d.months[d.best]} ${d.months[d.best] === 1 ? 'serie nuova' : 'serie nuove'}.</p>
-      <ol class="yr-bars" aria-hidden="true">${d.months.map((n, i) => `<li class="${i === d.best ? 'on' : ''}"><i style="--h:${(n / mx).toFixed(3)};--i:${i}"></i><span>${MONTHS[i]}</span></li>`).join('')}</ol>`);
-  } else {
-    out.push(`<small>La tua libreria oggi</small><b class="yr-num mono">${d.st.series}</b><p>serie, con ${d.st.vols} ${volWord(d.st.vols)}. Quest'anno nessuna serie nuova: l'anno prossimo si ricomincia.</p>`);
+  const empty = !d.acq && !d.read && !d.fresh;
+  out.push(['intro', `<span class="yr-ghost mono" aria-hidden="true">${e.Y}</span>
+    <small>${esc(d.who)}</small><h2 class="yr-big yr-title">${esc(e.title)}</h2><p>${esc(e.period)}. ${empty ? 'Un periodo tranquillo sugli scaffali.' : 'Quello che è successo sui tuoi scaffali, in poche schede.'}</p>
+    <p class="yr-hint">Tocca a destra per andare avanti, tieni premuto per fermarti.</p>`]);
+  if (d.acq) out.push(['acq', `<small>Entrati in libreria</small><b class="yr-num mono">${d.acq}</b>
+    <p>${volWord(d.acq)} in ${d.series} serie.${d.bestAcq >= 0 ? ` Il mese più ricco: <b>${MONTHS_LONG[d.bestAcq]}</b>, con ${d.acqM[d.bestAcq]}.` : ''}</p>
+    ${bars(d.acqM, d.bestAcq)}
+    ${d.first ? `<p class="yr-foot">Il primo è stato <b>${esc(d.first.title)} ${d.first.n}</b>, il ${dayLong(d.first.t)}.</p>` : ''}`]);
+  out.push(['read', d.read
+    ? `<small>Letti</small><b class="yr-num mono">${d.read}</b><p>${volWord(d.read)} segnati come letti.${d.bestRead >= 0 ? ` Il mese delle letture: <b>${MONTHS_LONG[d.bestRead]}</b>.` : ''}</p>${bars(d.rdM, d.bestRead)}`
+    : `<small>Letti</small><h2 class="yr-big yr-mid">La pila aspetta</h2><p>In questo periodo nessun volume segnato come letto. Nella scheda di una serie, con «Letti», li segni con un tocco.</p>`]);
+  if (d.fresh) out.push(['fresh', `<small>Serie nuove</small><b class="yr-num mono">${d.fresh}</b><p>${d.fresh === 1 ? 'serie è entrata' : 'serie sono entrate'} per la prima volta in libreria.</p>${fan(d.freshCovers)}`]);
+  if (d.top[0]) {
+    const t = d.top[0];
+    out.push(['top', `<small>La tua serie</small>
+      <div class="yr-hero">${cover(t, 'yr-hero-cv')}</div>
+      <h2 class="yr-big yr-mid">${esc(t.title)}</h2>
+      <p>${t.a ? `${vols(t.a)} in libreria` : ''}${t.a && t.r ? ' e ' : ''}${t.r ? `${vols(t.r)} letti` : ''} in questo periodo.</p>
+      ${d.top.length > 1 ? `<ol class="yr-rank">${d.top.slice(1).map((c, i) => `<li><span class="mono">${i + 2}</span>${cover(c, 'yr-rank-cv')}<b>${esc(c.title)}</b></li>`).join('')}</ol>` : ''}`]);
   }
-  if (d.genre) out.push(`<small>${d.fromYear ? 'Il genere del tuo anno' : 'Il tuo genere'}</small><h2 class="yr-big">${esc(d.genre[0])}</h2><p>${d.genre[1]} ${volWord(d.genre[1])} ${d.fromYear ? 'tra le serie nuove' : 'in libreria'}.</p>`);
-  if (d.author) out.push(`<small>${d.fromYear ? 'L\'autore del tuo anno' : 'Il tuo autore'}</small><h2 class="yr-big yr-mid">${esc(d.author[0])}</h2><p>${d.author[1]} ${volWord(d.author[1])}.</p>`);
-  out.push(`<small>Le letture, oggi</small><b class="yr-num mono">${d.pct}%</b><p>dei volumi che hai è letto: ${d.st.readOwned} su ${d.st.vols}.</p><div class="yr-ring" aria-hidden="true" style="--p:${d.pct}"></div>`);
-  out.push(`<small>La tua bacheca</small><div class="yr-medals"><div><b class="mono">${d.st.complete - d.st.plat}</b><span>serie d'oro</span></div><div><b class="mono">${d.st.plat}</b><span>serie di platino</span></div></div><p>Tutti i volumi usciti, e per il platino anche letti.</p>`);
-  out.push(d.achv.length
-    ? `<small>Obiettivi sbloccati nel ${d.Y}</small><b class="yr-num mono">${d.achv.length}</b><p>per ${d.pts} punti.${d.rare ? ` Il più raro: <b>${esc(d.rare.name)}</b>.` : ''}</p>`
-    : `<small>Obiettivi</small><h2 class="yr-big yr-mid">Tutti da scoprire</h2><p>Quest'anno nessun obiettivo nuovo: il profilo ti dice quali sono i più vicini.</p>`);
-  out.push(`<small>Il tuo livello</small><b class="yr-num mono">${d.lv.L}</b><p>${esc(d.lv.rank)}, ${d.lv.points} punti.</p>`);
-  out.push(`<small>Il tuo ${d.Y} in breve</small><ul class="yr-sum">
-      <li><b class="mono">${d.added.length}</b><span>serie nuove</span></li><li><b class="mono">${d.pct}%</b><span>letto</span></li>
-      <li><b class="mono">${d.achv.length}</b><span>obiettivi</span></li><li><b class="mono">${d.lv.L}</b><span>livello</span></li></ul>
-    <div class="row yr-acts"><button class="btn primary" type="button" id="yr-share">${ICON.share}Condividi</button><button class="btn ghost" type="button" id="yr-again">Rivedi</button></div>`);
+  if (d.genre || d.author) out.push(['taste', `<small>I tuoi gusti</small>
+    ${d.genre ? `<div class="yr-taste"><span>Il genere</span><h2 class="yr-big yr-mid">${esc(d.genre.name)}</h2></div>` : ''}
+    ${d.author ? `<div class="yr-taste"><span>L'autore</span><h2 class="yr-big yr-mid">${esc(d.author.name)}</h2></div>` : ''}
+    ${d.nGenres > 1 ? `<p>${d.nGenres} generi diversi in tutto.</p>` : ''}`]);
+  if (d.days) out.push(['streak', `<small>Costanza</small><b class="yr-num mono">${d.streak}</b><p>${d.streak === 1 ? 'giorno' : 'giorni di fila'} con un volume nuovo o letto: la tua serie più lunga.</p>
+    <ul class="yr-facts"><li><b class="mono">${d.days}</b><span>${d.days === 1 ? 'giorno' : 'giorni'} con qualcosa di segnato</span></li>
+    ${d.busy ? `<li><b class="mono">${d.busy.n}</b><span>il ${dayLong(d.busy.t)}, il giorno più pieno</span></li>` : ''}</ul>`]);
+  if (d.nGold || d.nPlat || d.achv) out.push(['goals', `<small>Traguardi</small>
+    <div class="yr-medals"><div><b class="mono">${d.nGold}</b><span>${d.nGold === 1 ? 'serie completata' : 'serie completate'}</span></div><div><b class="mono">${d.nPlat}</b><span>di platino</span></div></div>
+    ${d.gold.length ? fan(d.gold) : ''}
+    <p>${d.achv ? `${d.achv} ${d.achv === 1 ? 'obiettivo sbloccato' : 'obiettivi sbloccati'}, ${d.pts} punti.${d.rare ? ` Il più raro: <b>${esc(d.rare.name)}</b> (${TIER[d.rare.tier].toLowerCase()}).` : ''}` : 'Nessun obiettivo nuovo, ma le serie complete contano lo stesso.'}</p>`]);
+  out.push(['persona', `<small>Che lettore sei stato</small><h2 class="yr-big yr-persona">${esc(d.persona.name)}</h2><p>${esc(d.persona.desc)}</p>
+    <p class="yr-foot">Livello ${d.level.L}, ${esc(d.level.rank)}.</p>`]);
+  out.push(['card', `<small>Condividi con chi vuoi!</small>
+    <div class="yr-card"><div class="yr-card-wait" aria-hidden="true"></div><img id="yr-card-img" alt="La card del riepilogo: ${esc(e.mine)}" hidden></div>
+    <div class="row yr-acts"><button class="btn primary" type="button" id="yr-share">${ICON.share}Condividi</button><button class="btn ghost" type="button" id="yr-again">Rivedi</button></div>`]);
   return out;
 }
 
-export function openYear(from) {
-  const d = yearData(), list = slides(d);
+export function openYear(e, d, from) {
+  const list = slides(e, d);
   const dlg = document.createElement('dialog');
   dlg.className = 'yr-dlg';
-  dlg.setAttribute('aria-label', `Il tuo ${d.Y}`);
+  dlg.setAttribute('aria-label', e.title);
   dlg.innerHTML = `
     <div class="yr-in">
       <div class="yr-prog" aria-hidden="true">${list.map(() => '<i><b></b></i>').join('')}</div>
       <button class="btn ghost dl-x yr-x" type="button" aria-label="Chiudi">${ICON.close}</button>
-      ${list.map((h, i) => `<section class="yr-slide" data-i="${i}" ${i ? 'hidden' : ''} aria-roledescription="scheda" aria-label="${i + 1} di ${list.length}">${h}</section>`).join('')}
+      ${list.map(([v, h], i) => `<section class="yr-slide" data-v="${v}" data-i="${i}" ${i ? 'hidden' : ''} aria-roledescription="scheda" aria-label="${i + 1} di ${list.length}"><span class="yr-orb a" aria-hidden="true"></span><span class="yr-orb b" aria-hidden="true"></span>${h}</section>`).join('')}
       <button class="yr-nav prev" type="button" aria-label="Scheda precedente"></button>
       <button class="yr-nav next" type="button" aria-label="Scheda successiva"></button>
     </div>`;
   document.body.append(dlg);
   let i = 0, timer = null, paused = false, t0 = 0, left = STEP;
   const bars = $$('.yr-prog b', dlg);
+  // la card si disegna subito, mentre si sfogliano le schede
+  let card = null, cardUrl = null;
+  const cardP = import('./card.js').then(m => m.storyCard(e, d)).then(cv => {
+    card = cv;
+    return new Promise(r => cv.toBlob(r, 'image/png'));
+  }).then(blob => {
+    if (!blob || !dlg.isConnected) return;
+    cardUrl = URL.createObjectURL(blob);
+    const img = $('#yr-card-img', dlg);
+    img.onload = () => { img.hidden = false; $('.yr-card-wait', dlg)?.remove(); };
+    img.src = cardUrl;
+  }).catch(() => {});
   const show = k => {
     if (k < 0) k = 0;
     if (k >= list.length) return;
@@ -101,30 +114,24 @@ export function openYear(from) {
   $('.yr-x', dlg).addEventListener('click', () => dlg.close());
   // tenendo premuto la scheda si ferma
   let downAt = 0;
-  dlg.addEventListener('pointerdown', e => { if (e.target.closest('.yr-nav')) { downAt = performance.now(); pause(); } });
+  dlg.addEventListener('pointerdown', ev => { if (ev.target.closest('.yr-nav')) { downAt = performance.now(); pause(); } });
   dlg.addEventListener('pointerup', () => { if (paused) setTimeout(resume, 0); });
-  dlg.addEventListener('click', e => { if (e.target.closest('.yr-nav') && performance.now() - downAt > 350) { e.stopImmediatePropagation(); } }, true);
-  dlg.addEventListener('keydown', e => {
-    if (e.key === 'ArrowRight') { e.preventDefault(); show(i + 1); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); show(i - 1); }
+  dlg.addEventListener('click', ev => { if (ev.target.closest('.yr-nav') && performance.now() - downAt > 350) ev.stopImmediatePropagation(); }, true);
+  dlg.addEventListener('keydown', ev => {
+    if (ev.key === 'ArrowRight') { ev.preventDefault(); show(i + 1); }
+    else if (ev.key === 'ArrowLeft') { ev.preventDefault(); show(i - 1); }
   });
-  dlg.addEventListener('click', async e => {
-    if (e.target.closest('#yr-again')) show(0);
-    if (e.target.closest('#yr-share')) {
-      const b = e.target.closest('#yr-share'); b.disabled = true;
-      const { yearCard, shareCanvas } = await import('./card.js');
-      const cv = await yearCard({ year: d.Y, who: d.who, rows: [
-        [String(d.added.length), d.added.length === 1 ? 'serie nuova' : 'serie nuove'],
-        ...(d.genre ? [[d.genre[0], 'il genere dell\'anno']] : []),
-        [`${d.pct}%`, 'dei volumi letti'],
-        [String(d.achv.length), 'obiettivi sbloccati'],
-        [`${d.lv.L}`, `livello, ${d.lv.rank}`],
-      ] });
-      await shareCanvas(cv, `cardinal-${d.Y}.png`, `Il mio ${d.Y} su Cardinal`);
+  dlg.addEventListener('click', async ev => {
+    if (ev.target.closest('#yr-again')) show(0);
+    const b = ev.target.closest('#yr-share');
+    if (b) {
+      b.disabled = true;
+      await cardP;
+      if (card) { const { shareCanvas } = await import('./card.js'); await shareCanvas(card, `cardinal-${e.id}.png`, `${e.mine} su Cardinal`); }
       b.disabled = false;
     }
   });
-  dlg.addEventListener('close', () => { clearTimeout(timer); dlg.remove(); from?.isConnected && from.focus({ preventScroll: true }); });
+  dlg.addEventListener('close', () => { clearTimeout(timer); if (cardUrl) URL.revokeObjectURL(cardUrl); dlg.remove(); from?.isConnected && from.focus({ preventScroll: true }); });
   softDialog(dlg).showModal();
   show(0);
 }

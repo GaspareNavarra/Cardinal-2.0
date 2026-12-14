@@ -75,6 +75,8 @@ Promise.race([syncLoaded, new Promise(r => setTimeout(r, noSession ? 0 : 6000))]
     setCurEntry(entryId());
     warmFonts();
     if (signedIn()) setTimeout(refreshItalian, 2500);
+    // riepiloghi: quelli finiti si fermano, e quando ne esce uno nuovo un avviso lo dice (dopo le novità)
+    if (signedIn()) setTimeout(() => import('./js/wrapped.js').then(m => m.announceWrapped()), 3500);
   });
 
 // Il titolo originale (giapponese, coreano, cinese) usa un carattere di sistema che il browser carica solo

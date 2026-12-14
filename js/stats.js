@@ -133,7 +133,6 @@ export function statsHTML(numbers) {
     <section class="prof-num" aria-labelledby="num-h">
       ${head}
       ${numbers}
-      <button type="button" class="yr-open glass" id="yr-open"><span class="yr-o-n mono" aria-hidden="true">${new Date().getFullYear()}</span><span><b>Il tuo ${new Date().getFullYear()}</b><small>L'anno della tua libreria, in poche schede da sfogliare e condividere.</small></span><span class="yr-o-go" aria-hidden="true">${ICON.chev}</span></button>
       <div class="st-grid">
         <article class="st-card glass">
           <h3 class="h-sub">Lettura</h3>
@@ -238,7 +237,6 @@ function bindLine(el) {
 
 let seen = null;
 export function bindStats(root) {
-  $('#yr-open', root)?.addEventListener('click', e => { const b = e.currentTarget; import('./year.js').then(m => m.openYear(b)); });
   const grid = $('.st-grid', root); if (!grid) return;
   $$('.st-k[data-k]', grid).forEach(b => b.addEventListener('click', () => openDrill(b.dataset.k, b)));
   const line = $('.st-line', grid); if (line) bindLine(line);

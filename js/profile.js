@@ -7,8 +7,9 @@ import { view } from './router.js';
 import { MEDAL, medalHTML } from './library.js';
 import { drawAccountButton } from './account.js';
 import { bindStats, statsHTML } from './stats.js';
+import { bindWrapped, wrappedHTML } from './wrapped.js';
 import { confetti } from './fx.js';
-import { ACHIEVEMENTS, achvHTML, bindAchv, checkAchievements, libStats, announce } from './achievements.js';
+import { ACHIEVEMENTS, achvHTML, bindAchv, bindNear, checkAchievements, levelLineHTML, libStats, announce, nearHTML } from './achievements.js';
 export { ACHIEVEMENTS, announce, checkAchievements };
 
 /* ============================================================
@@ -122,6 +123,7 @@ export function renderProfile(sub) {
           <input class="pe-in" id="pf-name" maxlength="24" value="${esc(p.name)}" placeholder="Nome utente" aria-label="Nome utente" autocomplete="nickname" aria-describedby="pf-nt-hint">
           <span class="prof-tag mono pe-tag">#<input class="pe-in mono" id="pf-tag" maxlength="5" value="${esc(p.tag)}" placeholder="TAG" aria-label="Tag" autocapitalize="characters" spellcheck="false" aria-describedby="pf-nt-hint"></span>
         </h1>
+        ${levelLineHTML(true)}
         <p class="pe-hint" id="pf-nt-hint">Il nome può essere uno qualunque. Il tag è solo tuo: da 3 a 5 lettere o numeri, e nessun altro può usarlo.</p>
         <div class="pe-bio">
           <textarea class="pe-in prof-bio" id="pf-bio" maxlength="160" rows="3" placeholder="Descrizione: cosa leggi, cosa stai cercando…" aria-label="Descrizione">${esc(p.bio)}</textarea>
@@ -139,6 +141,7 @@ export function renderProfile(sub) {
       ${p.avatar ? `<button type="button" class="prof-av-btn" id="av-open" aria-label="Apri l'immagine del profilo">${avatarHTML(p)}</button>` : avatarHTML(p)}
       <div class="prof-id">
         <h1 class="prof-name"><span>${esc(p.name)}</span>${p.tag ? ` <span class="prof-tag mono">#${esc(p.tag)}</span>` : ''}</h1>
+        ${levelLineHTML()}
         <p class="prof-bio ${p.bio ? '' : 'is-empty'}">${p.bio ? esc(p.bio) : 'Nessuna descrizione.'}</p>
         <a class="btn" href="#/profilo/modifica" id="prof-edit">${ICON.edit}Modifica profilo</a>
       </div>
@@ -148,6 +151,8 @@ export function renderProfile(sub) {
     <section class="prof ${editing ? 'prof-editing' : ''}">
       ${head}
       <div class="prof-rest" ${editing ? 'inert' : ''}>
+      ${wrappedHTML()}
+      ${nearHTML()}
       ${statsHTML(`<dl class="facts prof-stats">
         <div><dt>Volumi</dt><dd class="mono">${st.vols}</dd></div>
         <div><dt>Letti</dt><dd class="mono">${st.read}</dd></div>
@@ -163,6 +168,8 @@ export function renderProfile(sub) {
 
   if (editing) { bindProfileEdit(p); return; }
   bindStats(view);
+  bindWrapped($('.prof-wr', view));
+  bindNear(view);
   bindAchv(view);
   $('#av-open')?.addEventListener('click', e => openAvatar(p, e.currentTarget));
   // dal profilo alla modifica: Indietro e Annulla tornano qui con la cronologia (stessa posizione)

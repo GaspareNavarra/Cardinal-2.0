@@ -7,6 +7,8 @@ export const NEWS = [
   {
     v: '1.7', date: '2026-12-14',
     items: [
+      ['Profilo', "Il tuo livello ora sta sotto il nome, con i punti che mancano al prossimo: toccandolo arrivi agli obiettivi. Subito sotto trovi i riepiloghi e i tre traguardi più vicini."],
+      ['Riepiloghi', "Il primo lunedì di dicembre arriva il riepilogo del tuo anno, e da luglio anche quello d'estate dei primi sei mesi: volumi entrati e letti mese per mese, la tua serie, i tuoi gusti, i giorni di fila, i traguardi e che lettore sei stato. In fondo c'è la tua card da condividere nelle storie. Nel profilo trovi gli ultimi tre, e tutti gli altri cercando per periodo."],
       ['Più dispositivi', "Se segni volumi della stessa serie su due dispositivi, per esempio sul telefono senza rete e intanto sul computer, quando si salvano online restano tutti: prima vinceva solo l'ultima modifica e gli altri si perdevano. Vale anche per i volumi letti."],
     ],
   },

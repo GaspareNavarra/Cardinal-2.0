@@ -81,7 +81,7 @@ export default {
     t.check('complete, a un passo, le altre: 2, 3, 1', s.dl.join() === '2,3,1', s.dl);
     t.check('serie con buchi nella nota', s.gapsNote?.includes('2 serie hanno dei buchi'), s.gapsNote);
     t.check('crescita: 12 mesi, ultimo valore 6', s.growth === 12 && s.growthEnd === '6', s);
-    t.check('ordine: chi sei, statistiche, obiettivi', s.order === 'prof-head,prof-num,prof-achv', s.order);
+    t.check('ordine: chi sei, riepiloghi, traguardi, statistiche, obiettivi', /^prof-head,prof-wr,(prof-next,)?prof-num,prof-achv$/.test(s.order), s.order);
     t.check('quasi complete con i numeri', s.near.some(x => x.includes('Frieren') && x.includes('manca il volume 8')) && s.near.some(x => x.includes('Monster') && x.includes('17 e 18')), s.near);
     t.check('generi in italiano', s.bars[0]?.includes('Azione') && s.bars[0]?.includes('Drammatico'), s.bars[0]);
     t.check('autori', s.bars[1]?.includes('Tatsuki Fujimoto'), s.bars[1]);
@@ -114,7 +114,7 @@ export default {
     const got = (await db()).settings.achievements || {};
     t.check('gli id di prima restano (vol1, comp1, read1)', !!(got.vol1 && got.comp1 && got.read1), Object.keys(got));
     t.check('molti obiettivi, pochi già presi', await p.$eval('#achv-h + .sub', e => { const m = e.textContent.match(/(\d+) di (\d+)/); return +m[2] >= 80 && +m[1] < +m[2] / 3; }));
-    t.check('livello del lettore', await p.$eval('.achv-level', e => /Livello \d+ di 30/.test(e.textContent)));
+    t.check('livello del lettore', await p.$eval('.prof-head .prof-lv', e => /Livello \d+ di 30/.test(e.textContent)));
     const sec = await p.$$eval('.achv-cat[data-cat="secret"] .achv', b => b.map(x => x.textContent));
     t.check('segreti nascosti finché non li sblocchi', sec.length === 3 && sec.every(x => x.includes('Obiettivo segreto') && !x.includes('La risposta')), sec);
     await tap(p, '.achv[data-track="gold"]'); await p.waitForSelector('dialog.achv-dlg[open]'); await t.wait(400);
