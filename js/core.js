@@ -33,7 +33,9 @@ export const ARRIVAL = (() => {
   return null;
 })();
 export const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+/** @type {(s: string, r?: ParentNode) => any} */
 export const $ = (s, r = document) => r.querySelector(s);
+/** @type {(s: string, r?: ParentNode) => any[]} */
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const cssUrl = u => u ? `url("${String(u).replace(/["\\\n]/g, '')}")` : 'none';

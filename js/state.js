@@ -18,6 +18,7 @@ export let UID = null;
 export const keyFor = uid => `${KEY}:${uid}`;
 const normalize = d => (d && d.series ? { series: d.series, settings: { ...DEFAULTS, ...d.settings }, deleted: d.deleted || {}, settingsAt: d.settingsAt || 0, syncedAt: d.syncedAt || 0, tag: d.tag || null, lists: d.lists || {}, listsDeleted: d.listsDeleted || {}, shares: d.shares || {}, shareSig: d.shareSig || {} } : null);
 const blankDB = () => ({ series: {}, settings: { ...DEFAULTS, ...(readJSON(LOOK_KEY) || {}) }, deleted: {}, settingsAt: 0, lists: {}, listsDeleted: {}, shares: {}, shareSig: {} });
+/** @type {any} */
 export let DB = blankDB();
 
 export function persist() {
@@ -35,7 +36,7 @@ export function switchUser(uid) {
   UID = uid;
   if (uid) {
     try { localStorage.setItem('cardinal-known', '1'); } catch {}
-    let d = normalize(readJSON(keyFor(uid)));
+    /** @type {any} */ let d = normalize(readJSON(keyFor(uid)));
     if (!d) {
       d = normalize(readJSON(KEY)) || blankDB();
       try { localStorage.removeItem(KEY); localStorage.removeItem('cardinal-gate'); } catch {}

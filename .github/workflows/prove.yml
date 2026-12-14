@@ -27,6 +27,8 @@ jobs:
       - uses: browser-actions/setup-chrome@v1
         id: chrome
       - run: npm ci
+      - name: Controllo dei tipi
+        run: npm run tipi
       - run: npm test
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}

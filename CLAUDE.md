@@ -29,7 +29,9 @@ Statica, senza build e senza npm. ES module vanilla.
 | `supabase/006_shares.sql` | Link pubblici: tabella `shares` e funzione `shared_get()` per chi apre il link (dopo la 005; anche in fondo a `schema.sql`) |
 | `supabase/007_profile_images.sql` | Contenitore Storage `profile` (pubblico in lettura) per immagine e sfondo del profilo, ognuno scrive solo in `<id utente>/` (anche in fondo a `schema.sql`) |
 | `supabase/008_client_errors.sql` | Tabella `client_errors` degli errori dell'app sui dispositivi (solo inserimento delle proprie righe, si legge dal pannello di Supabase; vista `client_errors_summary`; righe oltre 90 giorni cancellate da sole). Anche in fondo a `schema.sql` |
-| `.github/workflows/prove.yml` | GitHub Actions: `npm test` in `tests/` a ogni push e pull request (Chrome installato dall'azione, `--no-sandbox` con `CI`); se fallisce, schermate in `tests/out` come allegato |
+| `.github/workflows/copie.yml` | Copia di sicurezza notturna del database (ruoli, struttura, dati con `auth`), cifrata con `BACKUP_PASSPHRASE`, artifact di 30 giorni; senza i segreti `SUPABASE_DB_URL` (Session pooler) e `BACKUP_PASSPHRASE` salta. Ripristino in `supabase/RIPRISTINO.md`. Se cambia la conservazione, aggiornare privacy.html |
+| `jsconfig.json`, `types/dom.d.ts` | Controllo dei tipi del JavaScript (TypeScript `checkJs`, non severo). dom.d.ts rende tollerante il DOM (`e.target.closest`, `el.dataset`…), così restano solo gli errori veri: nomi e import sbagliati, funzioni chiamate male. Dove l'inferenza sbaglia si mette un `/** @type {any} */` o un tipo JSDoc, non si cambia il codice |
+| `.github/workflows/prove.yml` | GitHub Actions: controllo dei tipi (`npm run tipi`) e `npm test` in `tests/` a ogni push e pull request (Chrome installato dall'azione, `--no-sandbox` con `CI`); se fallisce, schermate in `tests/out` come allegato |
 | `api/isbn.js` | Dal codice ISBN: numero del volume, autori, a volte nome della serie (catalogo OPAC SBN, poi Open Library) |
 
 ### ⚠️ Regola
@@ -179,7 +181,7 @@ ES module caricati dal browser così come sono, senza build. `core` costanti e u
 
 ## Prove automatiche (tests/)
 - L'app vera in Chrome headless (puppeteer-core), con Supabase, AniList e immagini finti in `harness.mjs`: niente rete, risultati sempre uguali. È l'unico posto con npm; l'app resta senza build. `tests/` non va online (`.vercelignore`).
-- Una volta: `cd tests && npm install`. Poi `npm test` (tutte, ~2 minuti) o `node run.mjs <parola>` (solo quelle col nome che la contiene). Chrome si trova da solo, altrimenti variabile `CHROME`.
+- Una volta: `cd tests && npm install`. Poi `npm run tipi` (controllo dei tipi, pochi secondi), `npm test` (tutte, ~5 minuti) o `node run.mjs <parola>` (solo quelle col nome che la contiene). Chrome si trova da solo, altrimenti variabile `CHROME`.
 - Un file `*.test.mjs` per zona (avvio, cerca, interazioni, libreria, liste, movimento, novita, profilo, riepiloghi, salvataggio, unita), ognuno esporta `{ 'nome': async t => … }`: `t.open({ seed, signedIn, news, settings, width, height })` apre l'app con un profilo pulito, `t.check(nome, condizione, dettaglio)` controlla. Fallisce anche per qualsiasi errore JavaScript della pagina.
 - Per toccare un pulsante usa `tap(p, selettore)`: lo porta al centro, altrimenti testata e menu fissi lo coprono. I prezzi hanno lo spazio che non va a capo: confronta con `plain()`.
 - Girano anche su GitHub a ogni push (`.github/workflows/prove.yml`): se una prova fallisce, GitHub lo segna sul commit.

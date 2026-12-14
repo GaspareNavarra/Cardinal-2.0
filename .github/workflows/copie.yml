@@ -1,0 +1,71 @@
+# Copia di sicurezza notturna del database di Supabase (account, librerie, liste, link, profili).
+# Il piano gratuito di Supabase non ne tiene: questa è l'unica copia da cui ripristinare dopo un guasto
+# o un errore. Il file è cifrato (AES-256, con la frase in BACKUP_PASSPHRASE): il repository è pubblico
+# e chiunque potrebbe scaricarlo, ma senza la frase non si legge. Si tiene 30 giorni.
+# Come ripristinare: supabase/RIPRISTINO.md. Segreti da impostare su GitHub (Settings, Secrets and
+# variables, Actions): SUPABASE_DB_URL (Session pooler) e BACKUP_PASSPHRASE. Finché mancano, la copia salta
+# senza errori.
+name: Copie di sicurezza
+
+on:
+  schedule:
+    - cron: '17 2 * * *'   # ogni notte, 3:17 in Italia d'inverno
+  workflow_dispatch:
+
+concurrency:
+  group: copie
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  copia:
+    if: github.repository == 'GaspareNavarra/Cardinal-2.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Segreti impostati?
+        id: pronti
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::warning::Copia saltata: mancano i segreti SUPABASE_DB_URL o BACKUP_PASSPHRASE (vedi supabase/RIPRISTINO.md)."
+            echo "si=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "si=si" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: supabase/setup-cli@v1
+        if: steps.pronti.outputs.si == 'si'
+        with:
+          version: latest
+
+      - name: Copia del database
+        if: steps.pronti.outputs.si == 'si'
+        run: |
+          set -euo pipefail
+          mkdir copia
+          supabase db dump --db-url "$SUPABASE_DB_URL" --role-only -f copia/ruoli.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f copia/schema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" --data-only --use-copy -f copia/dati.sql
+          # una copia vuota non vale niente: meglio fallire (e ricevere l'email di GitHub)
+          test "$(stat -c %s copia/dati.sql)" -gt 1000
+          grep -q 'public.series' copia/dati.sql
+          nome="cardinal-$(date -u +%F).tar.gz.gpg"
+          tar czf - copia | gpg --batch --yes --symmetric --cipher-algo AES256 --pinentry-mode loopback \
+            --passphrase-fd 3 -o "$nome" 3<<<"$BACKUP_PASSPHRASE"
+          rm -rf copia
+          echo "NOME=$nome" >> "$GITHUB_ENV"
+          ls -l "$nome"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.pronti.outputs.si == 'si'
+        with:
+          name: ${{ env.NOME }}
+          path: ${{ env.NOME }}
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error

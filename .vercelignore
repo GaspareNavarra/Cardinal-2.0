@@ -1,3 +1,5 @@
 brand/
 tests/
 .github/
+types/
+jsconfig.json

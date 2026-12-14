@@ -199,7 +199,7 @@ export function renderSettings() {
 
   const setOut = () => {
     const pct = (el) => ((el.value - el.min) / (el.max - el.min)) * 100 + '%';
-    [['glass', v => Math.round(v * 100) + '%'], ['blur', v => v + 'px'], ['depth', v => Math.round(v * 100) + '%']].forEach(([k, f]) => {
+    /** @type {[string, (v: number) => string][]} */ ([['glass', v => Math.round(v * 100) + '%'], ['blur', v => v + 'px'], ['depth', v => Math.round(v * 100) + '%']]).forEach(([k, f]) => {
       const el = $('#s-' + k); el.style.setProperty('--p', pct(el)); $('#o-' + k).textContent = f(+el.value);
     });
   };

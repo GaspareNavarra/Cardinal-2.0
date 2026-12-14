@@ -165,7 +165,7 @@ async function isbnIdentify(isbn) {
   return { isbn, from: 'catalog', info, volume: info.volume, cands, error };
 }
 
-let scan = null;
+/** @type {any} */ let scan = null;
 let bdLoad = null;
 async function barcodeDetector() {
   const formats = ['ean_13'];

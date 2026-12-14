@@ -341,7 +341,7 @@ export function drawVolumes(focusN, popN) {
      col dito si tiene premuto un attimo e poi si scorre (così lo scorrimento della pagina resta libero).
      Si segna tutto l'intervallo dal primo volume a quello sotto il dito; il primo decide se si segna o si toglie. */
   const grid = panel.querySelector('.vol-grid');
-  let drag = null, skipClick = false;
+  /** @type {any} */ let drag = null; let skipClick = false;
   const tileAt = (x, y) => document.elementFromPoint(x, y)?.closest?.('.vol-grid .vt[data-n]');
   const paint = to => {
     drag.cur = to;

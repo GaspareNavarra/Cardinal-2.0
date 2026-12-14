@@ -4,9 +4,11 @@
   "type": "module",
   "description": "Prove automatiche di Cardinal: l'app vera in Chrome, con Supabase, AniList e immagini finti.",
   "scripts": {
-    "test": "node run.mjs"
+    "test": "node run.mjs",
+    "tipi": "tsc -p ../jsconfig.json"
   },
   "devDependencies": {
-    "puppeteer-core": "^23.11.1"
+    "puppeteer-core": "^23.11.1",
+    "typescript": "^5.9.3"
   }
 }

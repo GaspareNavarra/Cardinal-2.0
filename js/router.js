@@ -195,7 +195,7 @@ function pageChange(run) {
   ghost.append(...kids.map(n => (n.isConnected ? n.cloneNode(true) : n)));
   document.body.append(ghost);
   // il libro: misure d'arrivo prima di far partire le animazioni (la pagina nuova si sposta mentre entra)
-  let fly = null, target = null;
+  /** @type {any} */ let fly = null; let target = null;
   if (from) {
     const t = bookIn(view, bookId);
     const img = imgOf(src) || imgOf(t);
@@ -244,7 +244,7 @@ if (MOTION && 'MutationObserver' in window) {
     img.addEventListener('error', () => img.classList.remove('img-wait'), { once: true });
   };
   new MutationObserver(list => {
-    for (const m of list) for (const n of m.addedNodes) {
+    for (const m of list) for (const n of /** @type {any} */ (m.addedNodes)) {
       if (n.nodeType !== 1) continue;
       if (n.tagName === 'IMG') wait(n); else if (n.firstElementChild) n.querySelectorAll('img').forEach(wait);
     }

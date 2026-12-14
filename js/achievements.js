@@ -22,6 +22,7 @@ const TIER = ['', 'Comune', 'Non comune', 'Raro', 'Epico', 'Leggendario'];
 const u = (one, many) => n => `${n} ${n === 1 ? one : many}`;
 const vols = n => `${n} ${volWord(n)}`, serie = u('serie', 'serie');
 
+/** @type {(...a: any[]) => any} */
 const T = (id, cat, name, key, unit, levels, more = {}) => ({
   id, cat, name, key, unit, ...more,
   levels: levels.map(([lid, goal, tier, lname, desc, lkey]) => ({ id: lid, goal, tier, name: lname, desc, key: lkey || key, track: id })),
@@ -162,6 +163,7 @@ const TOTAL = ACHIEVEMENTS.reduce((a, x) => a + POINTS[x.tier], 0);
 /* Livello del lettore: 30 livelli, l'ultimo solo con tutti i punti; i primi arrivano presto, gli ultimi molto piano. */
 const CAP = 30;
 const need = L => (L <= 1 ? 0 : Math.round((TOTAL * ((L - 1) / (CAP - 1)) ** 1.8) / 5) * 5);
+/** @type {[number, string][]} */
 const RANKS = [[1, 'Lettore curioso'], [5, 'Collezionista'], [10, 'Archivista'], [15, 'Bibliotecario'], [20, 'Custode della biblioteca'], [25, 'Amministratore'], [30, 'Cardinal']];
 export function levelOf(points) {
   let L = 1; while (L < CAP && points >= need(L + 1)) L++;

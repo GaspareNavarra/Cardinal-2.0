@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "checkJs": true,
+    "allowJs": true,
+    "noEmit": true,
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable", "webworker.importscripts"],
+    "skipLibCheck": true,
+    "strict": false
+  },
+  "include": ["types/*.d.ts", "app.js", "sync.js", "config.js", "news.js", "js/**/*.js"]
+}
