@@ -53,7 +53,7 @@ jobs:
           supabase db dump --db-url "$SUPABASE_DB_URL" --data-only --use-copy -f copia/dati.sql
           # una copia vuota non vale niente: meglio fallire (e ricevere l'email di GitHub)
           test "$(stat -c %s copia/dati.sql)" -gt 1000
-          grep -q 'public.series' copia/dati.sql
+          grep -Eq 'public"?\."?series' copia/dati.sql   # COPY "public"."series" …
           nome="cardinal-$(date -u +%F).tar.gz.gpg"
           tar czf - copia | gpg --batch --yes --symmetric --cipher-algo AES256 --pinentry-mode loopback \
             --passphrase-fd 3 -o "$nome" 3<<<"$BACKUP_PASSPHRASE"
