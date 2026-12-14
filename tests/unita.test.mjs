@@ -1,5 +1,25 @@
 // Funzioni di calcolo, provate dentro l'app vera (stessi moduli che usa il browser).
 export default {
+  'storico dei volumi (volHistory)': async t => {
+    const { p, go } = await t.open({});
+    await go('#/'); await t.wait(1000);
+    const r = await p.evaluate(async () => {
+      const { volHistory, eventText, rangeText, HISTORY_SINCE } = await import('/js/history.js');
+      const T = HISTORY_SINCE + 5 * 864e5 + 10 * 3600e3;
+      const s = { vt: { owned: { 1: 100, 2: 100, 3: T, 4: T + 1000, 5: T + 2000, 7: T + 90e3, 9: -(T + 864e5) }, read: { 1: 100, 3: T + 864e5, 4: -(T + 864e5 + 5) } } };
+      const h = volHistory(s, T + 2 * 864e5);
+      return {
+        days: h.days.map(d => d.label + ': ' + d.events.map(eventText).join(' | ')),
+        before: h.before, count: h.count, r: rangeText([5, 1, 2, 3, 8, 10, 9]), empty: volHistory({}).count,
+      };
+    });
+    t.check('intervalli', r.r === '1–3, 5, 8–10', r.r);
+    t.check('prima dello storico senza data', JSON.stringify(r.before) === '{"owned":[1,2],"read":[1]}', r.before);
+    t.check('per giorno, dal più recente', r.days.length === 2 && r.days[0].startsWith('Ieri: '), r.days);
+    t.check('stesso minuto: un intervallo, minuto dopo: a parte', r.days[1].includes('Volume 7 aggiunto') && r.days[1].includes('Volumi 3–5 aggiunti'), r.days);
+    t.check('tolto e non più letto', r.days[0].includes('Volume 9 tolto') && r.days[0].includes('Volume 4 non più letto') && r.days[0].includes('Volume 3 letto'), r.days);
+    t.check('serie senza ore: niente', r.empty === 0, r.empty);
+  },
   'volumi scritti a mano (parseRange)': async t => {
     const { p, go } = await t.open({});
     await go('#/'); await t.wait(1000);

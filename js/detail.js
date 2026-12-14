@@ -13,6 +13,7 @@ import { RANK, medalLine, medalOf } from './library.js';
 import { arrowScroller, searchState } from './search.js';
 import { listsWith, openListDialog } from './lists.js';
 import { announceMedal } from './profile.js';
+import { eventText, rangeText, timeLabel, volHistory } from './history.js';
 
 /* ============================================================
    DETTAGLIO
@@ -242,6 +243,19 @@ export function bindBack() {
   $('[data-back]')?.addEventListener('click', e => { e.preventDefault(); history.back(); });
 }
 
+let histOpen = false; // lo storico resta aperto mentre segni i volumi (drawVolumes ridisegna il pannello)
+
+// Storico dei volumi (history.js): chiuso di base, per giorno, dal più recente
+function histHTML(lib) {
+  if (!lib) return '';
+  const h = volHistory(lib), b = h.before;
+  if (!h.count && !b.owned.length && !b.read.length) return '';
+  const days = h.days.map(d => `<li><h3 class="vh-day">${d.label}</h3><ul>${d.events.map(e => `<li class="vh-ev ${e.field === 'read' ? 'rd' : 'own'}${e.add ? '' : ' off'}"><span>${eventText(e)}</span><time class="mono">${timeLabel(e.ts)}</time></li>`).join('')}</ul></li>`).join('');
+  const old = b.owned.length || b.read.length
+    ? `<p class="vh-before"><b>Prima dello storico</b>${b.owned.length ? `Avevi già ${b.owned.length === 1 ? 'il volume' : 'i volumi'} ${rangeText(b.owned)}` : ''}${b.owned.length && b.read.length ? '; ' : ''}${b.read.length ? `${b.owned.length ? 'letti' : 'Avevi già letto'} ${rangeText(b.read)}` : ''}.</p>` : '';
+  return `<details class="vol-hist" id="vol-hist"${histOpen ? ' open' : ''}><summary><span>Storico</span>${h.count ? `<span class="mono vh-n">${h.count}</span>` : ''}</summary>${days ? `<ol class="vh-days">${days}</ol>` : ''}${old}</details>`;
+}
+
 let volMode = 'own'; // 'own' = tocchi per segnare i volumi che hai, 'read' = quelli letti
 
 export function drawVolumes(focusN, popN) {
@@ -313,7 +327,9 @@ export function drawVolumes(focusN, popN) {
         ${slots ? `<button class="btn" type="button" id="all">${reading ? `Tutti letti (${slots})` : `Segna tutti i ${slots}`}</button>` : ''}
         ${set.size ? `<button class="btn ghost" type="button" id="none">${reading ? 'Nessuno letto' : 'Togli tutti'}</button>` : ''}
       </div>
-    </div>`;
+    </div>
+    ${histHTML(lib)}`;
+  $('#vol-hist', panel)?.addEventListener('toggle', e => { histOpen = e.target.open; });
 
   // ogni modifica: salva, ridisegna e, se la serie sale di medaglia, lo annuncia
   const commit = (list, msg, n, pop) => {

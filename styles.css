@@ -2400,3 +2400,28 @@ img.img-wait { opacity: 0 !important; }
 .nx-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
 .nx-list li { display: flex; }
 .nx-list .achv-next { padding: 12px 14px; border-radius: 8px; }
+
+/* ============================================================
+   STORICO DEI VOLUMI (scheda della serie, sotto "I tuoi volumi")
+   Una linea verticale con un punto per evento: pieno = aggiunto, anello = letto, vuoto e spento = tolto.
+   ============================================================ */
+.vol-hist { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--edge-soft); }
+.vol-hist > summary { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; list-style: none; font-weight: 600; color: var(--ink); border-radius: 4px; }
+.vol-hist > summary::-webkit-details-marker { display: none; }
+.vol-hist > summary::after { content: ""; width: 7px; height: 7px; margin-left: 2px; border: solid var(--dim); border-width: 0 1.6px 1.6px 0; transform: translateY(-2px) rotate(45deg); transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
+.vol-hist[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+.vol-hist > summary:hover { color: var(--accent); }
+.vol-hist > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.vh-n { font-size: var(--t-xs); color: var(--dim); font-weight: 400; }
+.vh-days { list-style: none; margin: 10px 0 0; padding: 0 0 0 6px; max-width: 560px; }
+.vh-day { margin: 14px 0 6px; font-size: var(--t-xs); font-weight: 500; color: var(--dim); text-transform: none; }
+.vh-days ul { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 1px solid color-mix(in srgb, var(--accent) 30%, var(--edge-soft)); margin-left: 4px; }
+.vh-ev { position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; }
+.vh-ev::before { content: ""; position: absolute; left: -23px; top: 13px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--glow); }
+.vh-ev.rd::before { background: var(--void); border: 2px solid color-mix(in srgb, var(--accent) 45%, white); width: 5px; height: 5px; box-shadow: none; }
+.vh-ev.off { color: var(--faint); }
+.vh-ev.off::before { background: var(--void); border: 1px solid var(--faint); width: 7px; height: 7px; box-shadow: none; }
+.vh-ev time { flex: none; font-size: var(--t-xs); color: var(--faint); }
+.vh-before { margin: 16px 0 0; max-width: 560px; font-size: var(--t-sm); color: var(--dim); }
+.vh-before b { display: block; margin-bottom: 2px; font-size: var(--t-xs); font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .vol-hist > summary::after { transition: none; } }
