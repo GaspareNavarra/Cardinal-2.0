@@ -1,4 +1,5 @@
-# Copia di sicurezza notturna del database di Supabase (account, librerie, liste, link, profili).
+# Copia di sicurezza notturna del database di Supabase (account, librerie, liste, link, profili)
+# e delle immagini dei profili (contenitore "profile" di Storage, pubblico in lettura).
 # Il piano gratuito di Supabase non ne tiene: questa è l'unica copia da cui ripristinare dopo un guasto
 # o un errore. Il file è cifrato (AES-256, con la frase in BACKUP_PASSPHRASE): il repository è pubblico
 # e chiunque potrebbe scaricarlo, ma senza la frase non si legge. Si tiene 30 giorni.
@@ -25,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      SUPABASE_URL: https://uyantsxwuccgawlfbghs.supabase.co   # come in config.js, non è un segreto
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
     steps:
@@ -54,6 +56,24 @@ jobs:
           # una copia vuota non vale niente: meglio fallire (e ricevere l'email di GitHub)
           test "$(stat -c %s copia/dati.sql)" -gt 1000
           grep -Eq 'public"?\."?series' copia/dati.sql   # COPY "public"."series" …
+          # immagini dei profili: i nomi dal database, i file dall'indirizzo pubblico.
+          # Una che non si scarica non ferma la copia (avviso giallo nell'esecuzione).
+          mkdir -p copia/immagini
+          psql "$SUPABASE_DB_URL" -At -v ON_ERROR_STOP=1 \
+            -c "select name from storage.objects where bucket_id = 'profile' order by name" > nomi.txt
+          prese=0; mancanti=0
+          while IFS= read -r n; do
+            case "$n" in ''|*.emptyFolderPlaceholder|*..*) continue ;; esac
+            mkdir -p "copia/immagini/$(dirname "$n")"
+            if curl -fsS --retry 2 -o "copia/immagini/$n" "$SUPABASE_URL/storage/v1/object/public/profile/$n"; then
+              prese=$((prese+1))
+            else
+              mancanti=$((mancanti+1))
+            fi
+          done < nomi.txt
+          rm nomi.txt
+          echo "Immagini dei profili: $prese copiate, $mancanti non scaricate"
+          [ "$mancanti" = 0 ] || echo "::warning::$mancanti immagini dei profili non scaricate"
           nome="cardinal-$(date -u +%F).tar.gz.gpg"
           tar czf - copia | gpg --batch --yes --symmetric --cipher-algo AES256 --pinentry-mode loopback \
             --passphrase-fd 3 -o "$nome" 3<<<"$BACKUP_PASSPHRASE"
