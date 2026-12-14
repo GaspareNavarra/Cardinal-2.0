@@ -41,7 +41,7 @@ jobs:
       - uses: supabase/setup-cli@v1
         if: steps.pronti.outputs.si == 'si'
         with:
-          version: latest
+          version: 3.6.0   # fissata: con latest GitHub a volte rifiuta la richiesta (limite di richieste)
 
       - name: Copia del database
         if: steps.pronti.outputs.si == 'si'
